@@ -8,7 +8,7 @@ Every answer comes with source files, token usage and estimated cost. All usage 
 The original assignment material (`Intern_Chatbot_RAG_Token_Cost_Project/`) is kept unchanged locally and is not part of
 this repository. The supplied knowledge-base documents and validation questions are included in `knowledge-base/`.
 
-**Live demo:** **https://wonderful-youthfulness-production-64b030de.up.railway.app**. Deployed on Railway as one Docker service with a persistent volume, using Groq
+**Live demo:** **https://ai-knowledge-chatbot-demo.up.railway.app** (alternate: https://wonderful-youthfulness-production-64b030de.up.railway.app). Deployed on Railway as one Docker service with a persistent volume, using Groq
 `openai/gpt-oss-120b`. See [Deployment](#deployment-railway).
 
 ---
@@ -569,7 +569,8 @@ Also verified:
 
 ## Deployment (Railway)
 
-**Live:** https://wonderful-youthfulness-production-64b030de.up.railway.app
+**Live:** https://ai-knowledge-chatbot-demo.up.railway.app  
+**Alternate URL** (same service, same data): https://wonderful-youthfulness-production-64b030de.up.railway.app
 
 | | |
 |---|---|
@@ -577,7 +578,7 @@ Also verified:
 | Build | `Dockerfile` (multi-stage: `maven:3.9-eclipse-temurin-17` → `eclipse-temurin:17-jre-jammy`) |
 | Runtime | One container: Spring Boot API + the static UI + embedded H2 + in-process ONNX embeddings |
 | Storage | Railway volume mounted at **`/data`**. The H2 database file is `/data/chatbot.mv.db` (profile `prod`) |
-| HTTPS | Railway-generated domain, TLS at Railway's edge → container port 8080 |
+| HTTPS | Two Railway service domains (`ai-knowledge-chatbot-demo.up.railway.app`, plus the original generated one) with TLS at Railway's edge → container port 8080 |
 | Health check | `GET /api/health` (`railway.json`) |
 | Memory | ~830–890 MB resident (heap fixed at 512 MB). Needs ≥ 1 GB |
 
@@ -617,7 +618,7 @@ Variables set in Railway (service → *Variables*). Secrets are entered there, n
 | `AI_MODE` / `AI_PRICE_CURRENCY` | `optimized` / `USD` (per-model Groq prices are in `application.yml`) |
 | `AI_MAX_DAILY_TOKENS` / `AI_MAX_DAILY_COST` / `RATE_LIMIT_RPM` | `10000` / `0.10` / `10` |
 | `SPRING_PROFILES_ACTIVE` / `DATA_DIR` / `PORT` | `prod` / `/data` / `8080` |
-| `CORS_ALLOWED_ORIGINS` | the public URL above |
+| `CORS_ALLOWED_ORIGINS` | both public URLs, comma-separated (`https://ai-knowledge-chatbot-demo.up.railway.app,https://wonderful-youthfulness-production-64b030de.up.railway.app`) |
 
 Do **not** set `DB_URL` from the local `.env` (`./data/...` is relative and would bypass the volume).
 
@@ -737,7 +738,7 @@ base browser and retrieval tester, experiment page, and a 390 px mobile layout.
     conversations and embeddings persist.
   * `railway.json` (config-as-code) is deprecated by Railway and works until 2027-01-01. Set the health-check path
     in the dashboard, or migrate with `railway config migrate`, before then.
-  * The domain is Railway-generated. Add a custom domain in Railway if needed.
+  * Both URLs are Railway service domains. Renaming a domain via the Railway CLI/API was accepted but not applied, so the second domain was added via the API and named `ai-knowledge-chatbot-demo` in the Railway dashboard. Use a custom domain for a fully branded URL.
 * There are no user accounts. Identity is an anonymous `X-User-Id` (or the IP). A client could rotate ids to get a
   fresh rate-limit bucket or budget, so put the app behind real authentication before using it for real.
 * The rate-limit buckets are in memory (single instance). For several instances, use Bucket4j with Redis.
