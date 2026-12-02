@@ -1,0 +1,30 @@
+# secrets: never commit
+.env
+.env.*
+!.env.example
+*.env
+*.env.local
+*.secrets.local
+deploy/*.local
+.railway/
+
+# original assignment/reference material (kept locally only)
+Intern_Chatbot_RAG_Token_Cost_Project/
+
+# build output, runtime data and logs
+backend/target/
+target/
+backend/data/
+data/
+*.mv.db
+*.trace.db
+*.log
+node_modules/
+
+# IDE / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+__MACOSX/

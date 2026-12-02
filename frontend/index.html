@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Policy Knowledge Assistant</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+  <script src="config.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" aria-label="Main navigation">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">KB</div>
+      <div>
+        <div class="brand-name">Knowledge Assistant</div>
+        <div class="brand-sub">RAG · token &amp; cost controls</div>
+      </div>
+    </div>
+    <nav class="nav">
+      <button class="nav-item active" data-view="chat" type="button">Chat</button>
+      <button class="nav-item" data-view="analytics" type="button">Usage analytics</button>
+      <button class="nav-item" data-view="kb" type="button">Knowledge base</button>
+      <button class="nav-item" data-view="experiment" type="button">Optimization experiment</button>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="status-card" id="status-card">
+        <div class="status-row"><span class="dot" id="llm-dot"></span><span id="llm-label">Connecting…</span></div>
+        <div class="status-meta" id="llm-meta"></div>
+      </div>
+      <div class="budget-card">
+        <div class="budget-head"><span>Today's budget</span><span id="budget-pct">–</span></div>
+        <div class="meter" role="meter" aria-label="Daily token budget used" id="budget-meter-wrap"><div class="meter-fill" id="budget-meter"></div></div>
+        <div class="budget-meta" id="budget-meta">–</div>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <!-- CHAT -->
+    <section class="view active" id="view-chat" aria-label="Chat">
+      <div class="chat-layout">
+        <div class="conversations">
+          <div class="panel-head">
+            <h2>Conversations</h2>
+            <button class="btn btn-primary btn-sm" id="new-conversation" type="button">+ New</button>
+          </div>
+          <ul class="conversation-list" id="conversation-list"></ul>
+        </div>
+
+        <div class="chat">
+          <header class="chat-header">
+            <div class="chat-title-wrap">
+              <h1 class="chat-title" id="chat-title">New conversation</h1>
+              <div class="chat-sub" id="chat-sub">Ask a question about company policies</div>
+            </div>
+            <div class="chat-actions">
+              <label class="select-label" for="mode-select">Mode</label>
+              <select id="mode-select" class="select">
+                <option value="OPTIMIZED">Optimized</option>
+                <option value="BASELINE">Baseline</option>
+              </select>
+              <button class="btn btn-ghost btn-sm" id="clear-conversation" type="button" disabled>Clear</button>
+              <button class="btn btn-ghost btn-sm btn-danger" id="delete-conversation" type="button" disabled>Delete</button>
+            </div>
+          </header>
+
+          <div class="messages" id="messages" aria-live="polite">
+          </div>
+
+          <form class="composer" id="composer">
+            <div class="composer-box">
+              <textarea id="message-input" rows="1" maxlength="2000" placeholder="Ask about leave, travel, expenses, IT support, security…" aria-label="Your question"></textarea>
+              <button class="btn btn-primary" id="send-button" type="submit">Send</button>
+            </div>
+            <div class="composer-meta"><span id="char-count">0 / 2000</span><span>Enter to send · Shift+Enter for a new line</span></div>
+          </form>
+        </div>
+
+        <aside class="inspector" id="inspector" aria-label="Request details">
+          <div class="panel-head"><h2>Request details</h2></div>
+          <div class="inspector-body" id="inspector-body">
+            <p class="muted">Select an answer to see its token usage, cost, retrieval and memory details.</p>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ANALYTICS -->
+    <section class="view" id="view-analytics" aria-label="Usage analytics">
+      <div class="page">
+        <header class="page-header">
+          <div>
+            <h1>Usage analytics</h1>
+            <p class="muted">Aggregated from persisted usage records (GET /api/usage).</p>
+          </div>
+          <div class="toolbar">
+            <div class="segmented" role="group" aria-label="Scope">
+              <button type="button" class="seg active" data-scope="all">All users</button>
+              <button type="button" class="seg" data-scope="me">Only me</button>
+            </div>
+            <button class="btn btn-ghost btn-sm" id="refresh-usage" type="button">Refresh</button>
+          </div>
+        </header>
+        <div class="kpis" id="kpis"></div>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Where the tokens go</h3>
+            <p class="card-sub">Input broken down by prompt part (local tokenizer), plus output</p>
+            <div id="breakdown-chart"></div>
+          </div>
+          <div class="card">
+            <h3>Daily total tokens</h3>
+            <p class="card-sub">Requests per day and tokens consumed</p>
+            <div id="daily-chart" class="chart-wrap"></div>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="card"><h3>By pipeline mode</h3><div id="by-mode"></div></div>
+          <div class="card"><h3>By model</h3><div id="by-model"></div></div>
+        </div>
+        <div class="grid-2">
+          <div class="card"><h3>Requests by outcome</h3><div id="by-status"></div></div>
+          <div class="card"><h3>Top conversations by tokens</h3><div id="top-conversations"></div></div>
+        </div>
+        <div class="card">
+          <h3>Recent requests</h3>
+          <div class="table-scroll" id="recent-requests"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- KNOWLEDGE BASE -->
+    <section class="view" id="view-kb" aria-label="Knowledge base">
+      <div class="page">
+        <header class="page-header">
+          <div>
+            <h1>Knowledge base</h1>
+            <p class="muted" id="kb-meta">Indexed policy documents</p>
+          </div>
+          <div class="toolbar">
+            <button class="btn btn-ghost btn-sm" id="reindex" type="button">Re-index</button>
+          </div>
+        </header>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Documents</h3>
+            <div id="kb-docs"></div>
+          </div>
+          <div class="card">
+            <h3 id="kb-chunks-title">Chunks</h3>
+            <p class="card-sub">Select a document to inspect its chunks</p>
+            <div id="kb-chunks"></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Retrieval tester</h3>
+          <p class="card-sub">Runs vector search with the optimized filters and shows raw similarity scores. No LLM call, no tokens spent.</p>
+          <form class="inline-form" id="search-form">
+            <input class="input" id="search-input" maxlength="2000" placeholder="e.g. What is the domestic hotel reimbursement limit?" aria-label="Search query">
+            <button class="btn btn-primary btn-sm" type="submit">Search</button>
+          </form>
+          <div id="search-results"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- EXPERIMENT -->
+    <section class="view" id="view-experiment" aria-label="Optimization experiment">
+      <div class="page">
+        <header class="page-header">
+          <div>
+            <h1>Optimization experiment</h1>
+            <p class="muted">Runs the 20 supplied validation questions as one multi-turn conversation in Baseline mode, then in Optimized mode, and compares tokens, cost and correctness.</p>
+          </div>
+          <div class="toolbar">
+            <input class="input input-sm hidden" id="admin-token" type="password" placeholder="Admin token" aria-label="Admin token">
+            <button class="btn btn-primary btn-sm" id="run-experiment" type="button">Run experiment</button>
+          </div>
+        </header>
+        <div id="experiment-results">
+          <div class="empty-card">No experiment has been run since the server started. Running it makes 40 chat requests (daily budgets are bypassed for this admin run; usage is still recorded).</div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+<div class="toast hidden" id="toast" role="status"></div>
+</body>
+</html>

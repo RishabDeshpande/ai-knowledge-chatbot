@@ -1,0 +1,28 @@
+# Production profile (enabled in the Docker image with SPRING_PROFILES_ACTIVE=prod).
+# All secrets and per-environment values come from platform environment variables; nothing secret lives here.
+server:
+  # Behind the platform's HTTPS proxy: trust X-Forwarded-For/-Proto from internal proxy addresses only (Tomcat RemoteIpValve),
+  # so rate limiting sees the real client IP and redirects keep https.
+  forward-headers-strategy: native
+  shutdown: graceful
+  compression:
+    enabled: true
+    mime-types: text/html,text/css,application/javascript,application/json
+
+spring:
+  datasource:
+    # H2 file database on the persistent volume mounted at DATA_DIR (default /data). DB_URL overrides.
+    url: ${DB_URL:jdbc:h2:file:${DATA_DIR:/data}/chatbot;DB_CLOSE_ON_EXIT=FALSE}
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  main:
+    banner-mode: "off"
+  output:
+    ansi:
+      enabled: never
+
+logging:
+  level:
+    root: INFO
+    org.hibernate.SQL: WARN
+    org.hibernate.orm.deprecation: ERROR

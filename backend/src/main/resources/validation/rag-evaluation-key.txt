@@ -1,0 +1,22 @@
+# Answer key for RAG_Validation_Questions.txt, derived from the knowledge-base documents.
+# Format: question-number | acceptable source file(s) (;-separated) or NOT_FOUND | acceptable answer keywords (;-separated, any one must appear)
+1|Leave_Policy.txt|24
+2|Leave_Policy.txt|5
+3|Leave_Policy.txt|12
+4|Work_From_Home_Policy.txt|2
+5|Work_From_Home_Policy.txt|10:00;10 AM;10am
+6|Travel_Policy.txt|6,000;6000
+7|Travel_Policy.txt|1,200;1200
+8|Travel_Policy.txt;Expense_Policy.txt|10
+9|IT_Support_Policy.txt|1 business day;one business day
+10|IT_Support_Policy.txt|emergency
+11|IT_Support_Policy.txt|never
+12|Employee_Benefits.txt|full-time
+13|Employee_Benefits.txt|reimbursement
+14|Expense_Policy.txt;Travel_Policy.txt|10
+15|Expense_Policy.txt|not reimbursable;generally not
+16|Security_Awareness_Policy.txt|report
+17|Security_Awareness_Policy.txt|approved;must not
+18|NOT_FOUND|
+19|NOT_FOUND|
+20|NOT_FOUND|

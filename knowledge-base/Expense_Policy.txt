@@ -1,0 +1,10 @@
+Employee Expense Policy
+Purpose: Fictional policy for the intern assignment.
+
+Submission Deadline: Expense claims should normally be submitted within 10 calendar days of the expense or business trip completion.
+Receipts: Employees should retain receipts and supporting documents for reimbursable expenses.
+Personal Expenses: Personal expenses are generally not reimbursable unless a documented exception applies.
+Approval: Expenses are subject to the applicable approval workflow.
+Duplicate Claims: Duplicate reimbursement claims are not permitted.
+
+Important: This document is fictional and created only for the intern project.

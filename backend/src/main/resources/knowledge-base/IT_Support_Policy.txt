@@ -1,0 +1,10 @@
+IT Support Policy
+Purpose: Fictional policy for the intern assignment.
+
+Standard Ticket Acknowledgement: IT support should acknowledge a standard support ticket within 1 business day.
+Critical Incidents: Critical incidents should be reported immediately through the emergency IT support channel and a support ticket should also be created.
+Password Safety: IT support will never ask an employee to disclose their password.
+Access Requests: Access requests should be submitted through the approved IT request process.
+Security Incidents: Suspected security incidents should be reported immediately using the approved security reporting process.
+
+Important: This document is fictional and created only for the intern project.

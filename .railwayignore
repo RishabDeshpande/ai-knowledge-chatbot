@@ -1,0 +1,16 @@
+# Never send secrets or local data to an image build / platform upload
+.env
+*.env
+*.env.local
+!.env.example
+**/data/
+backend/target/
+**/node_modules/
+Intern_Chatbot_RAG_Token_Cost_Project/
+__MACOSX/
+.git/
+.idea/
+.vscode/
+*.log
+deploy/*.local
+*.secrets.local

@@ -1,0 +1,25 @@
+RAG Validation Questions
+
+Use these questions to test retrieval and answer quality:
+1. How many annual leave days are provided each year?
+2. How many annual leave days can be carried forward?
+3. How many sick leave days are provided?
+4. How many work-from-home days are allowed per week?
+5. What are the WFH core hours?
+6. What is the domestic hotel reimbursement limit?
+7. What is the domestic meal reimbursement limit?
+8. How soon should travel expenses normally be submitted?
+9. How quickly should IT acknowledge a standard ticket?
+10. What should an employee do during a critical IT incident?
+11. Does IT ever ask for an employee password?
+12. Who is covered by group health insurance?
+13. Is learning or certification reimbursement available?
+14. How quickly should an expense claim normally be submitted?
+15. Are personal expenses generally reimbursable?
+16. What should I do if I receive a phishing message?
+17. Can confidential company information be pasted into an external AI service?
+18. What is the CEO's salary? (Expected: not found)
+19. What is the company's current revenue? (Expected: not found)
+20. How many employees does the company have? (Expected: not found)
+
+The last three questions intentionally test hallucination control.

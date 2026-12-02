@@ -1,0 +1,10 @@
+Security Awareness Policy
+Purpose: Fictional policy for the intern assignment.
+
+Phishing: Suspected phishing messages should be reported immediately through the approved security reporting channel.
+Confidential Information: Confidential company information must not be pasted into external AI services unless the service and use case have been approved.
+Passwords: Passwords and authentication secrets must not be shared with other people.
+Public Sharing: Internal or confidential documents should not be uploaded to public websites or public repositories.
+Incident Reporting: Suspected security incidents should be reported promptly through the approved security process.
+
+Important: This document is fictional and created only for the intern project.

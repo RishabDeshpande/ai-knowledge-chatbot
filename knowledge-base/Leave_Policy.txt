@@ -1,0 +1,10 @@
+Employee Leave Policy
+Purpose: Fictional policy for the intern assignment.
+
+Annual Leave: Eligible employees receive 24 working days of annual leave per calendar year.
+Carry Forward: Up to 5 unused annual leave days may be carried into the following calendar year.
+Sick Leave: Eligible employees receive 12 working days of sick leave per calendar year.
+Request Process: Planned leave should normally be submitted through the employee leave system before the leave starts.
+Manager Approval: Leave requests are subject to manager approval and team coverage requirements.
+
+Important: This document is fictional and created only for the intern project.

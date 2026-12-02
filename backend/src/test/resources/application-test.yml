@@ -1,0 +1,14 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:chatbot-test;DB_CLOSE_DELAY=-1
+ai:
+  provider: local
+  groq:
+    api-key: ""            # tests never use a real key, even if a .env file exists
+  pricing:
+    input-cost-per-1k-tokens: 0.0
+    output-cost-per-1k-tokens: 0.0
+rate-limit:
+  requests-per-minute: 5
+app:
+  admin-token: ""
