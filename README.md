@@ -149,12 +149,14 @@ ai-chatbot/
 │       │   ├── conversation/  Conversation & ChatMessage entities, service, controller
 │       │   ├── experiment/    ValidationSet, OptimizationExperimentService, controller
 │       │   ├── config/        AiProperties, AppProperties, RateLimitProperties, CORS, security headers
+│       │   ├── admin/         online database backup (service + endpoint)
 │       │   └── web/           error handling, client identity, admin guard, config endpoint
 │       ├── main/resources/
 │       │   ├── application.yml                 # all settings (configuration example)
+│       │   ├── db/migration/                   # Flyway migrations (V1 = baseline schema)
 │       │   ├── knowledge-base/*.txt            # the 7 policy documents that are indexed
 │       │   └── validation/                     # RAG_Validation_Questions.txt + answer key
-│       └── test/java/...                       # 47 JUnit tests
+│       └── test/java/...                       # 62 JUnit tests
 ├── frontend/                                # web UI (index.html, styles.css, app.js, config.js)
 ├── deploy/docker-entrypoint.sh              # container start script (PORT, volume permissions, non-root)
 ├── Dockerfile                               # production image (build: Maven/JDK 17; run: JRE 17 on Ubuntu)
@@ -249,13 +251,16 @@ typical questions in 0.3–0.9 s in testing. It costs less than half of a cent p
 * **Account limits:** this key's on-demand tier allows **8,000 tokens per minute** for `gpt-oss-120b` (reported in
   Groq's 429 message). Normal chat is far below that. The 40-request experiment has to pause between requests.
 
-**Database.** The H2 file database `backend/data/chatbot.mv.db` is created automatically, and the schema is
-managed by Hibernate (`ddl-auto: update`). Tables: `conversation`, `chat_message`, `usage_record` (indexed by
+**Database.** The H2 file database `backend/data/chatbot.mv.db` is created automatically. The schema is
+owned by **Flyway** (`backend/src/main/resources/db/migration`), and Hibernate only *validates* it
+(`ddl-auto: validate`): a mapping that does not match the schema fails start-up instead of silently altering
+tables. See [Backups, restore and schema migrations](#backups-restore-and-schema-migrations). Tables: `conversation`, `chat_message`, `usage_record` (indexed by
 user+time, time and conversation), and `knowledge_chunk` (text, metadata and embedding). To use PostgreSQL, set
 `DB_URL` and add the PostgreSQL driver.
 
 **Knowledge-base ingestion.** Ingestion runs automatically at start-up. Changed files (by SHA-256) are re-embedded,
-unchanged ones are reused, and deleted ones are removed. To force a rebuild: `POST /api/knowledge-base/reindex`
+unchanged ones are reused, and deleted ones are removed. The hash is over the raw bytes, so a CRLF/LF line-ending
+difference also counts as a change (the document is then simply re-embedded). To force a rebuild: `POST /api/knowledge-base/reindex`
 (or the *Re-index* button). `RAG_Validation_Questions.txt` and `README_KNOWLEDGE_BASE.txt` are excluded from
 indexing (configurable). Otherwise the question sheet itself would be retrieved as "evidence".
 
@@ -280,6 +285,7 @@ is used. This id is the key for rate limits, budgets and conversation ownership.
 | `GET /api/knowledge-base` · `/chunks?source=` · `/search?q=` | Indexed docs, their chunks, retrieval debugging (no LLM call) |
 | `POST /api/knowledge-base/reindex` | Rebuild the index (admin) |
 | `POST /api/experiments/optimization` · `GET .../latest` | Run / fetch the baseline-vs-optimized experiment (admin) |
+| `POST /api/admin/backup` | Download a consistent gzip SQL backup of the whole database (admin; disabled unless `ADMIN_TOKEN` is set) |
 | `GET /api/config` · `GET /api/health` | Non-secret runtime config, health |
 
 ### `POST /api/chat`
@@ -452,6 +458,10 @@ budgets limit spend per day, the rate limiter limits bursts per minute.
   script or style), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`.
   Server error pages hide messages and stack traces.
 * Optional `ADMIN_TOKEN` protects re-indexing and the experiment (constant-time comparison).
+* Database backups contain every user's conversations, so `POST /api/admin/backup` is **refused unless `ADMIN_TOKEN`
+  is configured** (even in local development), is POST-only, returns `Cache-Control: no-store`, allows one backup
+  at a time (at most one per 30 s), writes the dump to an owner-only temporary file that is always deleted, and
+  logs only size and duration, never contents (tested).
 
 ---
 
@@ -604,15 +614,17 @@ The `prod` Spring profile (`application-prod.yml`, enabled by the image):
 * uses graceful shutdown so the database closes cleanly when a deployment stops;
 * turns off coloured log output.
 
-The entrypoint listens on `$PORT`. It runs Java as an unprivileged user after making the volume writable, and
-`exec`s Java so it receives the stop signal.
+The entrypoint listens on `$PORT`. It runs Java as an unprivileged user after making the volume owned by that
+user and owner-writable (a restored or uploaded database file may arrive read-only, and H2 would then open it
+read-only without an error), and `exec`s Java so it receives the stop signal.
 
 Variables set in Railway (service → *Variables*). Secrets are entered there, never committed:
 
 | Variable | Value |
 |---|---|
 | `GROQ_API_KEY` | *(secret)* |
-| `ADMIN_TOKEN` | *(secret)*: protects `POST /api/experiments/optimization` (40 Groq calls) and re-indexing on the public site |
+| `ADMIN_TOKEN` | *(secret)*: protects `POST /api/experiments/optimization` (40 Groq calls), re-indexing and `POST /api/admin/backup` on the public site |
+| `BACKUP_ENABLED` / `BACKUP_MIN_INTERVAL_SECONDS` | optional: `true` / `30` (defaults) |
 | `AI_PROVIDER` / `GROQ_MODEL` / `GROQ_BASE_URL` | `groq` / `openai/gpt-oss-120b` / `https://api.groq.com/openai/v1` |
 | `GROQ_REASONING_EFFORT` / `GROQ_TIMEOUT_SECONDS` | `low` / `60` |
 | `AI_MODE` / `AI_PRICE_CURRENCY` | `optimized` / `USD` (per-model Groq prices are in `application.yml`) |
@@ -648,6 +660,56 @@ docker run -p 8080:8080 -v chatbot-data:/data -e GROQ_API_KEY=... -e AI_PROVIDER
 **Local development** is unchanged: `cd backend && ./mvnw spring-boot:run` (reads the root `.env`), or
 `AI_PROVIDER=local` for offline mode (see [Quick start](#quick-start)).
 
+### Backups, restore and schema migrations
+
+**Schema migrations (Flyway).** Migrations live in `backend/src/main/resources/db/migration`. `V1__baseline_schema.sql`
+is an exact copy of the schema Hibernate had created in production (dumped from a verified copy of the production
+database; same tables, columns, ENUM values, indexes and constraint names).
+* An **existing database without Flyway history** (production, older local databases) is *baselined*: Flyway records
+  version 1 and runs no SQL (`spring.flyway.baseline-on-migrate`). An **empty database** runs V1.
+* Never edit an applied migration. Add `V2__...sql`, `V3__...sql` instead. `clean` is disabled.
+* `SchemaMigrationTest` compares the migrated schema with the schema Hibernate derives from the entities (columns,
+  types, nullability, ENUM values, primary keys, indexes), so a new entity field or enum value without a migration
+  fails the build. (Hibernate's own `validate` does not check ENUM values or indexes.)
+* Rolling back the application image is safe: the previous image (Hibernate `update`) ignores the extra
+  `flyway_schema_history` table (rehearsed).
+
+**Backups.** Two independent methods:
+1. *Online SQL backup* (no SSH needed), consistent snapshot of all tables including Flyway history:
+   ```bash
+   curl -fsS -X POST -H "X-Admin-Token: $ADMIN_TOKEN" -D headers.txt -o chatbot-backup.sql.gz \
+        https://ai-knowledge-chatbot-demo.up.railway.app/api/admin/backup
+   sha256sum chatbot-backup.sql.gz          # must equal the X-Backup-SHA256 response header
+   ```
+2. *Raw file copy* of the volume (needs an SSH key registered with `railway ssh keys add`):
+   ```bash
+   railway volume files -v wonderful-youthfulness-volume download /chatbot.mv.db ./chatbot.mv.db
+   ```
+   H2 writes in the background, so take it while there is no traffic, take two copies a few seconds apart and use
+   them only if they are identical and their counts match the live `GET /api/usage?scope=all`.
+
+Backups contain user conversations: store them **outside the repository** (`*.mv.db` is git-ignored; keep
+`*.sql.gz` out too), restrict access to your own account, and never attach them to issues or chats. A backup counts
+as valid only after it has been opened (on a copy) and its table counts, usage totals, conversations and embeddings
+(33 × 384 floats) match the live application.
+
+**Restore.**
+* *From the SQL backup* into an empty database (H2 2.3.232, the version in the image):
+  ```bash
+  java -cp h2-2.3.232.jar org.h2.tools.RunScript -url jdbc:h2:file:./restored/chatbot -user sa \
+       -script chatbot-backup.sql.gz -options COMPRESSION GZIP
+  ```
+  This gives `./restored/chatbot.mv.db`, which can be used locally (`DB_URL=jdbc:h2:file:./restored/chatbot`) or
+  restored to production as a raw file (next step).
+* *Raw file to production:* stop traffic (for example scale to 0 or pause the service in the dashboard), then
+  `railway volume files -v wonderful-youthfulness-volume upload ./chatbot.mv.db /chatbot.mv.db`, then restart and
+  verify the health check, the `/api/usage` totals and "0 re-embedded, 7 reused" in the logs.
+* Both restore paths were rehearsed in Docker on copies of the production database: identical table contents,
+  usage totals and schema; the app starts, reuses all embeddings and accepts new writes.
+
+**Removing the backup SSH key** (registered as `railway-ai-chatbot-backup`, local key
+`~/.ssh/railway_ai_chatbot`): `railway ssh keys remove` (select that key), then delete the two local key files.
+
 ### Production verification (2 Dec 2026, against the live URL)
 
 * **Start-up:** profile `prod`; H2 at `jdbc:h2:file:/data/chatbot`; Groq configured; ONNX embeddings loaded;
@@ -674,12 +736,32 @@ docker run -p 8080:8080 -v chatbot-data:/data -e GROQ_API_KEY=... -e AI_PROVIDER
 * **Secrets:** the Groq key is not in the image, the build logs or the runtime logs. Cross-origin preflights from
   other origins get 403.
 
+### Phase 0 release: Flyway baseline + backups (2 Dec 2026, deployment `098d7d87`)
+
+* **Before the deploy:** a fresh raw-file backup (two byte-identical copies, checksummed) was verified against the
+  live API: 81 usage records / 38,291 tokens / $0.01363733, 23 conversations, 132 messages, 33 valid embeddings.
+  `ADMIN_TOKEN` was confirmed set and strong (value not printed). The rollback target was recorded
+  (deployment `e4738ce5`, image `sha256:35c8ef54…`).
+* **Start-up:** Flyway `Successfully baselined schema with version: 1` and no `Migrating schema` line (V1 SQL not
+  executed); Hibernate `validate` passed; `0 re-embedded, 7 reused` (deployed with the same CRLF knowledge-base
+  bytes); started in 11.7 s; 0 WARN / 0 ERROR.
+* **Data:** usage totals and conversations identical to the pre-deploy backup; conversation ownership still 404 for
+  other users.
+* **Real Groq chat:** hotel limit → INR 6,000 from `Travel_Policy.txt` (`ACTUAL` usage, 379 tokens); follow-up
+  about meals used the history → INR 1,200; the CEO-salary and prompt-injection questions → "not found", 0 tokens.
+* **Backup endpoint:** no / empty / wrong token → 403; GET → 405; with the token → 200, gzip, `no-store`, SHA-256
+  header equal to the downloaded file; an immediate second backup → 429. The downloaded backup restored locally into
+  an empty database with totals equal to the live API (85 requests, 39,085 tokens), the same schema and Flyway
+  history, and the 81 / 132 / 33 original records and all embedding bytes byte-identical to the pre-deploy backup.
+* **Logs and memory:** the only backup log line is `Database backup created: 77533 bytes in 36 ms` (no SQL, questions
+  or keys in the logs); container memory 833 MB of the 1 GB limit (JVM RSS 773 MB, peak 773 MB).
+
 ## Testing
 
 ```bash
 cd backend && ./mvnw test          # Windows: mvnw.cmd test
 ```
-**47 tests, all passing** (last run 2 Dec 2026). Integration tests use the real embedding model, vector search and an
+**62 tests, all passing** (last run 2 Dec 2026). Integration tests use the real embedding model, vector search and an
 in-memory H2. The LLM is the offline provider, except in `GroqIntegrationTest`, which uses a **local stub** of Groq's
 Chat Completions API. The test profile blanks `GROQ_API_KEY`, so the test suite never calls the real Groq API or
 spends credits. Real-API checks were run manually against the live app (see [Groq validation](#groq-validation-real-api)).
@@ -699,6 +781,11 @@ spends credits. Real-API checks were run manually against the live app (see [Gro
 | Groq per-model pricing (per-1M → per-1K conversion) | `CostBudgetTest` |
 | Cleaning, chunking, tokenizer, query processing, answer-key Unicode folding (unit) | `PipelineUnitTest` |
 | Baseline vs optimized experiment (≥ 50 % fewer tokens, 20/20 correct) | `OptimizationExperimentTest` |
+| Flyway: V1 equals the entity-derived schema (columns, ENUM values, keys, indexes); empty DB runs V1; a pre-Flyway DB is baselined with its data unchanged | `SchemaMigrationTest` |
+| Backup endpoint: 403 for missing/wrong token, POST only, gzip + `no-store` + SHA-256 header, backup → restore gives identical tables and schema, no contents in logs, temporary files deleted | `DatabaseBackupTest` |
+| Backup refused when no `ADMIN_TOKEN` is configured | `BackupRequiresAdminTokenTest` |
+| Backup service: minimum interval, temp-file deletion, sanitised failures, kill switch | `DatabaseBackupServiceTest` |
+| Start-up re-embeds a changed document (stale hash) and drops a removed one instead of failing | `StartupReindexTest` |
 
 The UI was also tested end to end in headless Chrome: example question, Enter-to-send, follow-up, not-found,
 request inspector, reopening history, new/clear/delete, analytics (KPIs, chart tooltip, scope toggle), knowledge
@@ -733,6 +820,9 @@ base browser and retrieval tester, experiment page, and a 390 px mobile layout.
 * The local tokenizer (`o200k_base`) is only an estimate for gpt-oss prompts (~5 % low before the overhead margin).
   Billed usage always comes from Groq.
 * **Production (Railway):**
+  * The deployed knowledge-base files have Windows (CRLF) line endings, while Git stores LF. A deployment built
+    from a Git checkout therefore re-embeds all 7 documents once at start-up (a few seconds). Before Phase 0 this
+    case made start-up fail (see `StartupReindexTest`); it is now handled.
   * One instance only (a volume cannot be shared by replicas), with a few seconds of downtime per deploy.
   * Rate-limit buckets and the "latest experiment" result are in memory, so they reset on restart. Usage records,
     conversations and embeddings persist.

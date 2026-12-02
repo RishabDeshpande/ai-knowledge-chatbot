@@ -15,9 +15,20 @@ spring:
     url: ${DB_URL:jdbc:h2:file:./data/chatbot;DB_CLOSE_ON_EXIT=FALSE}
     username: ${DB_USERNAME:sa}
     password: ${DB_PASSWORD:}
+  # Schema is owned by Flyway (db/migration). Databases created before Flyway (schema made by Hibernate's
+  # ddl-auto=update) are baselined at version 1 without running any SQL; empty databases run V1 from scratch.
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    baseline-version: "1"
+    baseline-description: "Schema created by Hibernate before Flyway"
+    clean-disabled: true
+    validate-on-migrate: true
   jpa:
     hibernate:
-      ddl-auto: update
+      # Hibernate never changes the schema; a mapping that does not match the migrated schema fails start-up.
+      ddl-auto: validate
     open-in-view: false
   h2:
     console:
@@ -95,6 +106,10 @@ rate-limit:
 
 app:
   admin-token: ${ADMIN_TOKEN:}
+  backup:
+    # POST /api/admin/backup: consistent gzip SQL dump; refused unless ADMIN_TOKEN is set (contains user conversations).
+    enabled: ${BACKUP_ENABLED:true}
+    min-interval-seconds: ${BACKUP_MIN_INTERVAL_SECONDS:30}
   max-message-length: 2000
   cors-allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:8080,http://localhost:5500,http://127.0.0.1:5500}
   knowledge-base:

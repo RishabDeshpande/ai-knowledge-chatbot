@@ -45,6 +45,11 @@ public class KnowledgeBaseService {
         this.vectorStore = vectorStore;
     }
 
+    /**
+     * Start-up ingestion. Transactional itself because it calls {@link #ingest} on {@code this}, which bypasses the
+     * Spring proxy: without this, re-embedding a changed document at start-up failed with TransactionRequiredException.
+     */
+    @Transactional
     public void initialise() {
         IngestionReport report = ingest(false);
         log.info("Knowledge base ready: {} documents, {} chunks ({} re-embedded, {} reused)",

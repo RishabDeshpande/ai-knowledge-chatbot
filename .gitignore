@@ -18,6 +18,10 @@ backend/data/
 data/
 *.mv.db
 *.trace.db
+# database backups (contain user conversations): keep outside the repository
+*.sql.gz
+chatbot-backup-*
+*.mv.db.bak
 *.log
 node_modules/
 

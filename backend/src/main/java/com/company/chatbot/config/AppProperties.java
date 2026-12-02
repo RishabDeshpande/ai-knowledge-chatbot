@@ -14,6 +14,20 @@ public class AppProperties {
     /** When set, admin endpoints (re-index, optimization experiment) require header X-Admin-Token. */
     private String adminToken = "";
     private int maxMessageLength = 2000;
+    private Backup backup = new Backup();
+
+    /** Online database backups ({@code POST /api/admin/backup}); always requires a configured admin token. */
+    public static class Backup {
+        /** Turns the backup endpoint off entirely when false. */
+        private boolean enabled = true;
+        /** Minimum seconds between two backups (protects CPU/disk on a small container). */
+        private int minIntervalSeconds = 30;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public int getMinIntervalSeconds() { return minIntervalSeconds; }
+        public void setMinIntervalSeconds(int minIntervalSeconds) { this.minIntervalSeconds = minIntervalSeconds; }
+    }
 
     public static class KnowledgeBase {
         /** Spring resource pattern or file-system directory containing the policy documents. */
@@ -40,6 +54,8 @@ public class AppProperties {
     public void setCorsAllowedOrigins(List<String> corsAllowedOrigins) { this.corsAllowedOrigins = corsAllowedOrigins; }
     public String getAdminToken() { return adminToken; }
     public void setAdminToken(String adminToken) { this.adminToken = adminToken; }
+    public Backup getBackup() { return backup; }
+    public void setBackup(Backup backup) { this.backup = backup; }
     public int getMaxMessageLength() { return maxMessageLength; }
     public void setMaxMessageLength(int maxMessageLength) { this.maxMessageLength = maxMessageLength; }
 }

@@ -9,6 +9,9 @@ mkdir -p "$DATA_DIR"
 export SERVER_PORT="${PORT:-${SERVER_PORT:-8080}}"
 if [ "$(id -u)" = "0" ]; then
   chown -R app:app "$DATA_DIR"
+  # A restored/uploaded database file may arrive read-only; H2 would then silently open it read-only
+  # (reads work, every write fails). Make the data directory owner-writable.
+  chmod -R u+rwX "$DATA_DIR"
   exec setpriv --reuid=app --regid=app --init-groups java $JAVA_OPTS -jar /app/app.jar "$@"
 fi
 exec java $JAVA_OPTS -jar /app/app.jar "$@"
