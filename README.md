@@ -708,6 +708,15 @@ recorded as `RATE_LIMITED` usage records with zero tokens.
   request from account 3 must get 429 `PER_IP` (a 429 `GLOBAL` means other traffic used the 30/min allowance: wait a
   minute and repeat). Then one request from a second network (a phone hotspot) with a fresh account must get 200.
   Wait a minute between runs: the limits refill all at once at the end of each period.
+  **Verified in production (3 Dec 2026, deployment `f73920e9`, commit `33fd3f5`):** from one client IPv4 address,
+  with every request carrying a different forged `X-Real-IP` and `X-Forwarded-For`, account 1 got 10 × 200 and then
+  429 `PER_USER`, account 2 got 10 × 200, and account 3's first request got 429 `PER_IP` (Retry-After 49 s), so
+  Railway's edge replaced the forged `X-Real-IP` and the forged headers did not give fresh buckets. While that
+  address was blocked again (429 `PER_IP` at 06:37:44 UTC, Retry-After 48 s), a phone on mobile data (a different
+  IPv4 address in Railway's HTTP log) signed up and asked *"What is the CEO's salary?"* at 06:38:24 UTC: 200, answered
+  *not found*. All test questions were zero-token. The global limit could not be exercised from one address now that
+  per-IP works (20 < 30); it is covered by `ThreeLayerRateLimitTest` and triggered on time in production on
+  deployment `95bb1edb`.
 * **Concurrency:** Bucket4j updates are lock-free and exact: 1,280 simultaneous attempts by one user admit exactly
   the user's limit, the rejected ones are refunded to the IP bucket exactly, and a 100/min global bucket admits
   exactly 100 (`ThreeLayerRateLimitTest`). The key bound can be exceeded by at most the number of threads racing
@@ -1122,6 +1131,28 @@ as valid only after it has been opened (on a copy) and its table counts, usage t
 
 **Removing the backup SSH key** (registered as `railway-ai-chatbot-backup`, local key
 `~/.ssh/railway_ai_chatbot`): `railway ssh keys remove` (select that key), then delete the two local key files.
+
+### Release verification (3 Dec 2026, deployments `95bb1edb` and `f73920e9`)
+
+* **Deployment:** commit `c6c9711` (deployment `95bb1edb`), then the per-IP fix `33fd3f5` (deployment `f73920e9`),
+  each uploaded from `git -c core.autocrlf=false -c core.eol=lf archive <commit>` (a plain `git archive` on Windows
+  writes CRLF, which changes the knowledge-base file hashes and re-embeds every document). Verified backups were
+  taken before and after each deployment, outside the repository.
+* **Migration:** Flyway applied V2, V3 and V4 in 0.135 s on the production database (schema now at version 4);
+  Hibernate validation passed; "0 re-embedded, 7 reused"; started in 12–13 s; 0 WARN / 0 ERROR / no OOM.
+* **Data:** restored copies of the backups before and after both deployments: the 60 existing conversations,
+  226 messages, 134 usage records (45,050 tokens / $0.01619118) and 33 embeddings are byte-identical; new rows
+  belong only to test accounts.
+* **Smoke test (29 checks, both times):** health, config, `/api/auth/me` 401 without a session; sign-up, login,
+  logout, old session rejected, wrong password 401; cookie `Secure; HttpOnly; SameSite=Strict`; cross-site POST 403;
+  `X-User-Id` alone 401; another account's conversation 404; usage private by default (401 without a session, own
+  records only, `scope=all` 403 without and 200 with the admin token); RAG answer (24 days, `Leave_Policy.txt`,
+  3 citations, `ACTUAL` usage), follow-up "Can I carry them forward?" (5 days), "What about the CEO's salary?" and
+  "Are they taxable?" not found with 0 tokens; UI and health on both domains. 2 Groq calls per run (≈ 785 tokens).
+* **Rate limits:** per-user, per-IP and the second-network check as described under [Rate limiting](#rate-limiting).
+* **Memory (Railway metrics):** 903–935 MB of 1,024 MB after deploy and testing; no restart or OOM.
+* **Test accounts:** the checks created `smoke-…@example.test` accounts with zero-token records (and 2 short
+  answered conversations per smoke run); they were left in place.
 
 ### Production verification (2 Dec 2026, against the live URL)
 
@@ -1631,8 +1662,8 @@ clears the cookie and the old session is refused; the UI serves the sign-in scre
 * **Per-IP limit relies on Railway's `X-Real-IP`:** correct only for traffic through Railway's public edge; requests
   over Railway private networking could set the header themselves (only trusted services may share the
   environment). Clients behind one NAT share a bucket, and an IPv6 client can rotate addresses within its prefix to
-  get new buckets (bounded by `max-tracked-keys`, the per-user and the global limits). Not yet re-verified on Railway
-  after this change; see [Rate limiting](#rate-limiting) for the post-deploy check.
+  get new buckets (bounded by `max-tracked-keys`, the per-user and the global limits). Verified on Railway on
+  3 Dec 2026 (see [Rate limiting](#rate-limiting)).
 * **Accounts are basic:** no e-mail verification, password reset, account deletion, MFA or admin roles (admin
   access is still the shared `X-Admin-Token`). Anyone can sign up (`AUTH_SIGNUP_ENABLED=false` closes it), so one
   person can create several accounts; the per-IP and global limits bound what that gains, but per-account budgets
