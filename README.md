@@ -15,7 +15,7 @@ this repository. The supplied knowledge-base documents and validation questions 
 > three rate-limit layers, asynchronous LLM calls, multi-turn retrieval, migration `V4__user_accounts.sql`) together
 > with Phase 1 (RAG evaluation), Phase 2 (compound-question decomposition, claim verification) and the usage-privacy
 > fix. Commit `c6c9711` was deployed on 3 Dec 2026 (deployment `95bb1edb`), followed by the per-IP fix `33fd3f5`
-> (deployment `f73920e9`, live). Later commits change only this README. See
+> (deployment `f73920e9`, live). Later commits change only documentation (this README and `ARCHITECTURE.svg`). See
 > [Release verification](#release-verification-3-dec-2026-deployments-95bb1edb-and-f73920e9).
 
 ---
