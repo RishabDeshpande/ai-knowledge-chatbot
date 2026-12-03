@@ -2,24 +2,22 @@ package com.company.chatbot.web;
 
 import jakarta.servlet.http.HttpServletRequest;
 
-import java.util.regex.Pattern;
-
 /**
- * Identifies the caller. There is no login in this assignment: the UI sends a stable anonymous id in
- * {@code X-User-Id}; otherwise the client IP is used. The id drives rate limits, budgets and conversation ownership.
+ * The caller's network address, used as the key of the per-IP rate limits. User identity is NOT derived from the
+ * request: it comes only from the authenticated session ({@link com.company.chatbot.auth.CurrentUser}); a client
+ * supplied X-User-Id header is ignored.
+ * <p>
+ * Proxy headers are never read here. Locally {@code getRemoteAddr()} is the TCP peer. In the {@code prod} profile
+ * ({@code server.forward-headers-strategy: native}) Tomcat's RemoteIpValve has already set it from
+ * {@code X-Forwarded-For}, but only for requests that arrive from a trusted internal proxy address, and it takes the
+ * right-most address that is not such a proxy; values a client prepends to the header cannot select the key.
  */
 public final class ClientIdentity {
 
-    public static final String HEADER = "X-User-Id";
-    private static final Pattern VALID = Pattern.compile("^[A-Za-z0-9_.@-]{1,64}$");
-
     private ClientIdentity() { }
 
-    public static String resolve(HttpServletRequest request) {
-        String header = request.getHeader(HEADER);
-        if (header != null && VALID.matcher(header.strip()).matches()) {
-            return header.strip();
-        }
-        return "ip:" + request.getRemoteAddr();
+    public static String clientIp(HttpServletRequest request) {
+        String ip = request.getRemoteAddr();
+        return ip == null || ip.isBlank() ? "unknown" : ip;
     }
 }

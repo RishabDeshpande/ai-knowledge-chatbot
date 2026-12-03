@@ -38,6 +38,12 @@ public class ChatMessage {
     private Integer totalTokens;
     private Double estimatedCost;
     private Instant createdAt;
+    /** Claim verification of an assistant answer (JSON), shown in the inspector; null when not verified. */
+    @Column(columnDefinition = "TEXT")
+    private String verificationJson;
+
+    /** Separates an answer from the verification note the policy appended to it. */
+    public static final String VERIFICATION_NOTE_SEPARATOR = "\n\nVerification note";
 
     protected ChatMessage() { }
 
@@ -68,6 +74,27 @@ public class ChatMessage {
         return m;
     }
 
+    public static ChatMessage assistant(String conversationId, String content, String status, List<String> sources,
+                                        String requestId, Integer in, Integer out, Double cost, String verificationJson) {
+        ChatMessage m = assistant(conversationId, content, status, sources, requestId, in, out, cost);
+        m.verificationJson = verificationJson;
+        return m;
+    }
+
+    /**
+     * The text replayed to the LLM as conversation history: the answer without an appended verification note, so
+     * the note costs no history tokens on later turns.
+     */
+    public String dialogueContent() {
+        if (role == MessageRole.ASSISTANT && content != null) {
+            int i = content.indexOf(VERIFICATION_NOTE_SEPARATOR);
+            if (i >= 0) {
+                return content.substring(0, i);
+            }
+        }
+        return content;
+    }
+
     /** Whether this message is part of the dialogue that may be replayed to the LLM as history. */
     public boolean isDialogue() {
         return role == MessageRole.USER || "ANSWERED".equals(status) || "NOT_FOUND".equals(status);
@@ -91,4 +118,5 @@ public class ChatMessage {
     public Integer getTotalTokens() { return totalTokens; }
     public Double getEstimatedCost() { return estimatedCost; }
     public Instant getCreatedAt() { return createdAt; }
+    public String getVerificationJson() { return verificationJson; }
 }

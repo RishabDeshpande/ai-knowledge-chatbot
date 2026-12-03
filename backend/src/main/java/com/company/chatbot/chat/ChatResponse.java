@@ -1,5 +1,7 @@
 package com.company.chatbot.chat;
 
+import com.company.chatbot.verification.AnswerVerification;
+
 import java.util.List;
 
 public record ChatResponse(
@@ -18,7 +20,16 @@ public record ChatResponse(
         String provider,
         String model,
         long latencyMs,
-        String timestamp) {
+        String timestamp,
+        /** Claim-level check of the answer against the prompt evidence; null when not applicable or disabled. */
+        AnswerVerification verification) {
+
+    public ChatResponse(String conversationId, String requestId, String answer, List<String> sources, String status,
+                        Usage usage, List<Citation> citations, Retrieval retrieval, Memory memory, Budget budget,
+                        String mode, String provider, String model, long latencyMs, String timestamp) {
+        this(conversationId, requestId, answer, sources, status, usage, citations, retrieval, memory, budget, mode,
+                provider, model, latencyMs, timestamp, null);
+    }
 
     /**
      * @param usageSource ACTUAL (reported by provider), ESTIMATED (local tokenizer) or NONE (LLM not called)

@@ -70,22 +70,27 @@ class SchemaMigrationTest {
         assertThat(expected).anyMatch(s -> s.startsWith("ENUM USAGE_RECORD.STATUS"))
                 .anyMatch(s -> s.startsWith("INDEX IDX_USAGE_USER_TIME"))
                 .anyMatch(s -> s.startsWith("PK KNOWLEDGE_CHUNK(ID)"))
-                .anyMatch(s -> s.startsWith("COL KNOWLEDGE_CHUNK.EMBEDDING BINARY LARGE OBJECT"));
+                .anyMatch(s -> s.startsWith("COL KNOWLEDGE_CHUNK.EMBEDDING BINARY LARGE OBJECT"))
+                .anyMatch(s -> s.startsWith("INDEX UK_APP_USER_EMAIL UNIQUE INDEX APP_USER(EMAIL)"))
+                .anyMatch(s -> s.startsWith("COL USER_SESSION.TOKEN_HASH"));
         assertThat(actual).containsExactlyElementsOf(expected);
     }
 
     @Test
-    void emptyDatabaseRunsV1() {
+    void emptyDatabaseRunsAllMigrations() {
         JdbcDataSource fresh = h2("jdbc:h2:mem:flyway-empty-" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1");
         MigrateResult result = flyway(fresh).migrate();
 
-        assertThat(result.migrationsExecuted).isEqualTo(1);
+        assertThat(result.migrationsExecuted).isEqualTo(4);
         MigrationInfo current = flyway(fresh).info().current();
-        assertThat(current.getVersion().getVersion()).isEqualTo("1");
+        assertThat(current.getVersion().getVersion()).isEqualTo("4");
         assertThat(current.getType()).isEqualTo(CoreMigrationType.SQL);
     }
 
-    /** A production-like database whose schema predates Flyway: baselined at v1, no SQL executed, data untouched. */
+    /**
+     * A production-like database whose schema predates Flyway: baselined at v1 (V1 SQL is not executed), later
+     * migrations (V2+, additive) are applied, and the existing data is untouched.
+     */
     @Test
     void preFlywayDatabaseIsBaselinedWithoutTouchingData() throws Exception {
         JdbcDataSource legacy = h2("jdbc:h2:file:" + tmp.resolve("legacy").toAbsolutePath());
@@ -101,13 +106,20 @@ class SchemaMigrationTest {
 
         MigrateResult result = flyway(legacy).migrate();
 
-        assertThat(result.migrationsExecuted).isZero();
-        MigrationInfo current = flyway(legacy).info().current();
-        assertThat(current.getType()).isEqualTo(CoreMigrationType.BASELINE);
-        assertThat(current.getVersion().getVersion()).isEqualTo("1");
+        assertThat(result.migrationsExecuted).isEqualTo(3);   // V2, V3 and V4
+        assertThat(flyway(legacy).info().applied()).extracting(i -> i.getType().name() + ":" + i.getVersion().getVersion())
+                .containsExactly("BASELINE:1", "SQL:2", "SQL:3", "SQL:4");
         try (Connection c = legacy.getConnection()) {
             assertThat(DbFingerprint.tables(c, DbFingerprint.APP_TABLES)).isEqualTo(before);
             assertThat(before.get("KNOWLEDGE_CHUNK").rows()).isEqualTo(2);
+            // V3's new columns exist on the existing usage row and are NULL (verification did not exist then)
+            try (Statement s = c.createStatement(); java.sql.ResultSet r = s.executeQuery(
+                    "SELECT VERIFICATION_STATUS, CLAIMS_TOTAL, CLAIMS_SUPPORTED, CLAIMS_FLAGGED FROM USAGE_RECORD")) {
+                assertThat(r.next()).isTrue();
+                for (int i = 1; i <= 4; i++) {
+                    assertThat(r.getObject(i)).isNull();
+                }
+            }
         }
         // Idempotent: a second start migrates nothing and still validates.
         assertThat(flyway(legacy).migrate().migrationsExecuted).isZero();

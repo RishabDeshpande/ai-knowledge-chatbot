@@ -17,14 +17,14 @@ class ConversationApiTest extends AbstractIntegrationTest {
     @Test
     void createAskHistoryClearDelete() throws Exception {
         String user = newUser();
-        String created = mvc.perform(post("/api/conversations").header("X-User-Id", user))
+        String created = mvc.perform(post("/api/conversations").with(as(user)))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         String id = json.readTree(created).path("id").asText();
 
         chat(user, id, "What is the domestic meal reimbursement limit?");
         chat(user, id, "Are personal expenses generally reimbursable?");
 
-        mvc.perform(get("/api/conversations/" + id).header("X-User-Id", user))
+        mvc.perform(get("/api/conversations/" + id).with(as(user)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.messages.length()").value(4))
                 .andExpect(jsonPath("$.messages[0].role").value("USER"))
@@ -33,17 +33,17 @@ class ConversationApiTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.title").value("What is the domestic meal reimbursement limit?"))
                 .andExpect(jsonPath("$.usage.requests").value(2));
 
-        mvc.perform(get("/api/conversations").header("X-User-Id", user))
+        mvc.perform(get("/api/conversations").with(as(user)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(id));
 
         // another user cannot see it
-        mvc.perform(get("/api/conversations/" + id).header("X-User-Id", newUser())).andExpect(status().isNotFound());
+        mvc.perform(get("/api/conversations/" + id).with(as(newUser()))).andExpect(status().isNotFound());
 
-        mvc.perform(post("/api/conversations/" + id + "/clear").header("X-User-Id", user))
+        mvc.perform(post("/api/conversations/" + id + "/clear").with(as(user)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.messages.length()").value(0));
 
-        mvc.perform(delete("/api/conversations/" + id).header("X-User-Id", user)).andExpect(status().isOk());
-        mvc.perform(get("/api/conversations/" + id).header("X-User-Id", user)).andExpect(status().isNotFound());
+        mvc.perform(delete("/api/conversations/" + id).with(as(user))).andExpect(status().isOk());
+        mvc.perform(get("/api/conversations/" + id).with(as(user))).andExpect(status().isNotFound());
     }
 
     @Test
@@ -56,17 +56,18 @@ class ConversationApiTest extends AbstractIntegrationTest {
     @Test
     void validationErrors() throws Exception {
         String user = newUser();
-        mvc.perform(post("/api/chat").header("X-User-Id", user).contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/chat").with(as(user)).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"message\":\"   \"}")).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
-        mvc.perform(post("/api/chat").header("X-User-Id", user).contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/chat").with(as(user)).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"message\":\"" + "a".repeat(2001) + "\"}")).andExpect(status().isBadRequest());
-        mvc.perform(post("/api/chat").header("X-User-Id", user).contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/chat").with(as(user)).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"message\":\"hi\",\"conversationId\":\"../../etc\"}")).andExpect(status().isBadRequest());
-        mvc.perform(post("/api/chat").header("X-User-Id", user).contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/chat").with(as(user)).contentType(MediaType.APPLICATION_JSON)
                 .content("not json")).andExpect(status().isBadRequest());
-        mvc.perform(post("/api/chat").header("X-User-Id", user).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"message\":\"hi\",\"conversationId\":\"does-not-exist\"}")).andExpect(status().isNotFound());
+        // completes asynchronously (the conversation is looked up by the chat service): wait for the dispatch
+        assertThat(perform(post("/api/chat").with(as(user)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"message\":\"hi\",\"conversationId\":\"does-not-exist\"}")).getResponse().getStatus()).isEqualTo(404);
     }
 
     @Test

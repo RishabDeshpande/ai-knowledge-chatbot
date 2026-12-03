@@ -89,7 +89,7 @@ public class ConversationMemoryService {
             String q = tokens.truncate(oneLine(m.getContent()), 30);
             String a = "";
             if (i + 1 < older.size() && older.get(i + 1).getRole() == MessageRole.ASSISTANT) {
-                a = tokens.truncate(firstSentence(oneLine(older.get(i + 1).getContent())), 40);
+                a = tokens.truncate(firstSentence(oneLine(older.get(i + 1).dialogueContent())), 40);
             }
             lines.add("- Q: " + q + (a.isEmpty() ? "" : " -> A: " + a));
         }
@@ -103,7 +103,7 @@ public class ConversationMemoryService {
     private int cost(List<String> summaryLines, List<ChatMessage> recent) {
         int t = summaryLines.isEmpty() ? 0 : tokens.countMessage(SUMMARY_PREFIX + String.join("\n", summaryLines));
         for (ChatMessage m : recent) {
-            t += tokens.countMessage(m.getContent());
+            t += tokens.countMessage(m.dialogueContent());
         }
         return t;
     }
@@ -113,7 +113,7 @@ public class ConversationMemoryService {
     }
 
     private static LlmMessage toLlm(ChatMessage m) {
-        return m.getRole() == MessageRole.USER ? LlmMessage.user(m.getContent()) : LlmMessage.assistant(m.getContent());
+        return m.getRole() == MessageRole.USER ? LlmMessage.user(m.getContent()) : LlmMessage.assistant(m.dialogueContent());
     }
 
     private static String oneLine(String s) {

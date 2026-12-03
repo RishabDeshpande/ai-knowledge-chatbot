@@ -38,6 +38,32 @@ public class AiProperties {
     private Pricing pricing = new Pricing();
     private Budget budget = new Budget();
     private Baseline baseline = new Baseline();
+    private Concurrency concurrency = new Concurrency();
+
+    /**
+     * Bounds on LLM work ({@code ai.concurrency.*}). Provider calls are non-blocking: no request thread waits for
+     * the provider. At most {@code maxConcurrentCalls} calls are in flight, at most {@code maxQueuedCalls} wait for a
+     * slot (each for at most {@code queueTimeoutSeconds}); beyond that a request gets 503 LLM_OVERLOADED at once.
+     */
+    public static class Concurrency {
+        private int maxConcurrentCalls = 8;
+        private int maxQueuedCalls = 32;
+        private int queueTimeoutSeconds = 20;
+        /** Threads that finish a request after the provider answered (parse, verify, persist). */
+        private int completionThreads = 4;
+
+        public int getMaxConcurrentCalls() { return maxConcurrentCalls; }
+        public void setMaxConcurrentCalls(int v) { this.maxConcurrentCalls = v; }
+        public int getMaxQueuedCalls() { return maxQueuedCalls; }
+        public void setMaxQueuedCalls(int v) { this.maxQueuedCalls = v; }
+        public int getQueueTimeoutSeconds() { return queueTimeoutSeconds; }
+        public void setQueueTimeoutSeconds(int v) { this.queueTimeoutSeconds = v; }
+        public int getCompletionThreads() { return completionThreads; }
+        public void setCompletionThreads(int v) { this.completionThreads = v; }
+    }
+
+    public Concurrency getConcurrency() { return concurrency; }
+    public void setConcurrency(Concurrency concurrency) { this.concurrency = concurrency; }
 
     public static class Retrieval {
         /** Number of candidate chunks fetched from the vector store before filtering. */
@@ -50,6 +76,17 @@ public class AiProperties {
         private double dedupSimilarity = 0.92;
         /** Two chunks whose token-set Jaccard overlap is above this are treated as duplicates. */
         private double dedupJaccard = 0.80;
+        /**
+         * Retrieve each sub-question of a compound question separately and merge the results (same chunk cap).
+         * Measured on the evaluation set: fixes compound questions whose second topic otherwise falls below the
+         * threshold, with slightly fewer context tokens and no change to the relevance gate.
+         */
+        private boolean decomposeCompoundQuestions = true;
+        /**
+         * A follow-up that names its own subject must itself reach this similarity with a chunk that only the
+         * conversation context retrieved; otherwise that chunk is dropped (context may disambiguate, not supply evidence).
+         */
+        private double followUpMinOwnSimilarity = 0.30;
 
         public int getTopK() { return topK; }
         public void setTopK(int topK) { this.topK = topK; }
@@ -61,6 +98,10 @@ public class AiProperties {
         public void setDedupSimilarity(double dedupSimilarity) { this.dedupSimilarity = dedupSimilarity; }
         public double getDedupJaccard() { return dedupJaccard; }
         public void setDedupJaccard(double dedupJaccard) { this.dedupJaccard = dedupJaccard; }
+        public boolean isDecomposeCompoundQuestions() { return decomposeCompoundQuestions; }
+        public void setDecomposeCompoundQuestions(boolean v) { this.decomposeCompoundQuestions = v; }
+        public double getFollowUpMinOwnSimilarity() { return followUpMinOwnSimilarity; }
+        public void setFollowUpMinOwnSimilarity(double v) { this.followUpMinOwnSimilarity = v; }
     }
 
     public static class Chunking {
@@ -89,7 +130,12 @@ public class AiProperties {
     public static class Groq {
         private String apiKey = "";
         private String baseUrl = "https://api.groq.com/openai/v1";
+        /** Response timeout of one Groq call (connect + wait + read), after which the call is cancelled. */
         private int timeoutSeconds = 60;
+        /** TCP/TLS connection timeout. */
+        private int connectTimeoutSeconds = 10;
+        /** Threads of the non-blocking HTTP client that complete responses (bounded; no thread per call). */
+        private int httpThreads = 2;
         /** Request field carrying the output limit. Groq documents max_completion_tokens. */
         private String tokenLimitParam = "max_completion_tokens";
         /** Reasoning effort for reasoning models (gpt-oss: low | medium | high). Empty = do not send. */
@@ -103,6 +149,10 @@ public class AiProperties {
         public void setBaseUrl(String baseUrl) { this.baseUrl = baseUrl; }
         public int getTimeoutSeconds() { return timeoutSeconds; }
         public void setTimeoutSeconds(int timeoutSeconds) { this.timeoutSeconds = timeoutSeconds; }
+        public int getConnectTimeoutSeconds() { return connectTimeoutSeconds; }
+        public void setConnectTimeoutSeconds(int v) { this.connectTimeoutSeconds = v; }
+        public int getHttpThreads() { return httpThreads; }
+        public void setHttpThreads(int v) { this.httpThreads = v; }
         public String getTokenLimitParam() { return tokenLimitParam; }
         public void setTokenLimitParam(String tokenLimitParam) { this.tokenLimitParam = tokenLimitParam; }
         public String getReasoningEffort() { return reasoningEffort; }

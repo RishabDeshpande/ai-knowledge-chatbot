@@ -41,12 +41,16 @@ public class UsageService {
     }
 
     public void recordRateLimited(String userId) {
+        recordRateLimited(userId, "Rejected by per-minute rate limit");
+    }
+
+    public void recordRateLimited(String userId, String detail) {
         UsageRecord r = new UsageRecord();
         r.setRequestId(UUID.randomUUID().toString());
         r.setUserId(userId);
         r.setStatus(RequestStatus.RATE_LIMITED);
         r.setUsageSource(UsageSource.NONE);
-        r.setDetail("Rejected by per-minute rate limit");
+        r.setDetail(detail);
         repository.save(r);
     }
 

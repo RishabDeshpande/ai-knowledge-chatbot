@@ -21,6 +21,12 @@ spring:
     ansi:
       enabled: never
 
+app:
+  auth:
+    # Production is HTTPS-only (TLS at the platform edge): the session cookie is always Secure, whether or not the
+    # edge proxy's address is trusted for X-Forwarded-Proto.
+    cookie-secure: ${AUTH_COOKIE_SECURE:true}
+
 logging:
   level:
     root: INFO

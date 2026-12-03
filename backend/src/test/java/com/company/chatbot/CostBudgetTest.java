@@ -28,6 +28,100 @@ class CostBudgetTest extends AbstractIntegrationTest {
         properties.getBudget().setMaxDailyTokensPerUser(10000);
     }
 
+    @Autowired com.company.chatbot.budget.BudgetService budgets;
+
+    @Test
+    void concurrentRequestsOfOneUserCannotOverspendTheBudgetTogether() throws Exception {
+        // 10 requests of one user, all checked before any finishes (as with asynchronous processing): each reserves
+        // its worst case (400 input + 400 output), so only 2 fit into 2,000 tokens instead of all 10 passing.
+        properties.getBudget().setMaxDailyTokensPerUser(2000);
+        String user = "budget-race-" + java.util.UUID.randomUUID();
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(10);
+        java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+        java.util.List<java.util.concurrent.Future<com.company.chatbot.budget.BudgetService.Checked>> results = new java.util.ArrayList<>();
+        try {
+            for (int i = 0; i < 10; i++) {
+                results.add(pool.submit(() -> {
+                    go.await();
+                    return budgets.checkAndReserve(user, 400, 400, "any-model");
+                }));
+            }
+            go.countDown();
+            java.util.List<com.company.chatbot.budget.BudgetService.Checked> allowed = new java.util.ArrayList<>();
+            for (var f : results) {
+                var c = f.get();
+                if (c.decision().allowed()) {
+                    allowed.add(c);
+                }
+            }
+            long reserved = budgets.reservedTokens(user);
+            assertThat(reserved).isLessThanOrEqualTo(2000);
+            assertThat(allowed).hasSizeBetween(2, 3);   // the 3rd may pass with a smaller output allowance
+            allowed.forEach(c -> budgets.release(c.reservation()));
+            assertThat(budgets.reservedTokens(user)).isZero();
+            assertThat(budgets.checkAndReserve(user, 400, 400, "any-model").decision().allowed()).isTrue();
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void reservationsAndSavedUsageTogetherNeverOverspendUnderConcurrency() throws Exception {
+        // Each worker repeatedly: check + reserve, save a usage record of the reserved size (the worst case actually
+        // spent), release. Saving and releasing race with other workers' checks; the saved total must never exceed
+        // the daily limit, for any interleaving.
+        properties.getBudget().setMaxDailyTokensPerUser(3000);
+        int overspends = 0;
+        for (int round = 0; round < 15; round++) {
+            String user = "budget-stress-" + java.util.UUID.randomUUID();
+            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(12);
+            java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+            java.util.List<java.util.concurrent.Future<?>> fs = new java.util.ArrayList<>();
+            try {
+                for (int t = 0; t < 12; t++) {
+                    fs.add(pool.submit(() -> {
+                        go.await();
+                        for (int i = 0; i < 20; i++) {
+                            var c = budgets.checkAndReserve(user, 100, 100, "any-model");
+                            if (!c.decision().allowed()) {
+                                return null;
+                            }
+                            try {
+                                com.company.chatbot.usage.UsageRecord r = new com.company.chatbot.usage.UsageRecord();
+                                r.setUserId(user);
+                                r.setRequestId(java.util.UUID.randomUUID().toString());
+                                r.setModel("any-model");
+                                r.setProvider("local");
+                                r.setMode("OPTIMIZED");
+                                r.setUsageSource(com.company.chatbot.usage.UsageSource.ESTIMATED);
+                                r.setStatus(RequestStatus.SUCCESS);
+                                r.setInputTokens(100);
+                                r.setOutputTokens((int) c.reservation().tokens() - 100);
+                                r.setTotalTokens((int) c.reservation().tokens());
+                                usage.save(r);
+                            } finally {
+                                budgets.release(c.reservation());
+                            }
+                        }
+                        return null;
+                    }));
+                }
+                go.countDown();
+                for (var f : fs) {
+                    f.get();
+                }
+            } finally {
+                pool.shutdownNow();
+            }
+            long spent = usage.findByUserId(user).stream().mapToLong(com.company.chatbot.usage.UsageRecord::getTotalTokens).sum();
+            if (spent > 3000) {
+                overspends++;
+            }
+            assertThat(budgets.reservedTokens(user)).isZero();
+        }
+        assertThat(overspends).as("rounds whose saved usage exceeded the 3,000-token limit").isZero();
+    }
+
     @Test
     void costUsesSeparateInputAndOutputPricesPer1kTokens() {
         properties.getPricing().setInputCostPer1kTokens(0.5);

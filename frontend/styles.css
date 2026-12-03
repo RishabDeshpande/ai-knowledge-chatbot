@@ -173,6 +173,21 @@ button { font: inherit; cursor: pointer; }
 .citation-head span:last-child { color: var(--text-3); font-weight: 500; }
 .citation p { margin: 4px 0 0; color: var(--text-2); }
 
+/* Claim verification (inspector and evaluation cases). Outcome is always a text badge, never colour alone. */
+.claims-summary { margin: 0 0 8px; font-size: 13px; color: var(--text-2); }
+.claim { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+.claim + .claim { margin-top: 6px; }
+.claim-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.claim-text { margin: 6px 0 0; color: var(--text); }
+.claim-expl { margin: 4px 0 0; font-size: 12px; }
+.claim-evidence { margin-top: 6px; padding: 6px 8px; border-left: 3px solid var(--border-strong); background: var(--surface-2); border-radius: 0 6px 6px 0; }
+.claim-evidence.supports { border-left-color: var(--good-text); }
+.claim-evidence.contradicts { border-left-color: var(--critical); }
+.claim-evidence .citation-head { font-size: 12px; }
+.claim-evidence p { margin: 2px 0 0; color: var(--text-2); }
+.claims-method { margin: 8px 0 0; font-size: 12px; }
+.claim-line { margin-top: 4px; font-size: 12px; color: var(--text-2); }
+
 /* Cards / KPIs */
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--shadow); min-width: 0; }
 .card-sub { color: var(--text-3); font-size: 12px; margin: 2px 0 12px; }
@@ -186,6 +201,7 @@ button { font: inherit; cursor: pointer; }
 .kpi-value { font-size: 22px; font-weight: 600; margin-top: 4px; font-variant-numeric: tabular-nums; }
 .kpi-sub { font-size: 12px; color: var(--text-3); margin-top: 2px; }
 .kpi-value.good { color: var(--good-text); }
+.kpi-value.bad { color: var(--critical-text); }
 
 /* Tables */
 .table-scroll { overflow-x: auto; }
@@ -250,3 +266,35 @@ tr.clickable:hover td, tr.active td { background: var(--accent-soft); }
   .page { height: auto; }
   .chat-header { flex-wrap: wrap; }
 }
+
+/* ---------- RAG evaluation ---------- */
+.card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.eval-stack { display: flex; flex-direction: column; gap: 16px; }
+.eval-section-title { font-size: 13px; font-weight: 600; color: var(--text-2); margin: 4px 0 -4px; }
+.eval-warnings { margin: 8px 0 0; padding-left: 18px; color: var(--text-2); font-size: 13px; }
+.eval-filter { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
+.mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
+.mono { white-space: nowrap; }
+#eval-detail td.cell-wrap { min-width: 200px; }
+#eval-detail td { font-size: 13px; }
+
+/* Sign-in / sign-up */
+.auth-screen { min-height: 100vh; display: grid; place-items: center; background: var(--bg); padding: 24px; }
+.auth-card { width: 100%; max-width: 380px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 26px 26px 20px; display: flex; flex-direction: column; gap: 6px; }
+.auth-brand { padding: 0 0 12px; }
+.auth-title { font-size: 18px; font-weight: 600; }
+.auth-label { font-size: 12px; font-weight: 600; color: var(--text-2); margin-top: 8px; }
+.auth-card .input { flex: none; width: 100%; padding: 9px 11px; border: 1px solid var(--border-strong); border-radius: 8px; font: inherit; }
+.auth-card .input:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+.auth-hint { font-size: 12px; min-height: 0; }
+.auth-error { background: #fef3f2; color: var(--critical-text); border: 1px solid #fecdca; border-radius: 8px; padding: 8px 10px; font-size: 13px; margin-top: 6px; }
+.auth-submit { margin-top: 12px; width: 100%; justify-content: center; }
+.auth-switch { display: flex; gap: 6px; justify-content: center; font-size: 13px; color: var(--text-2); margin-top: 8px; }
+.link-button { background: none; border: 0; padding: 0; color: var(--accent); font-weight: 600; }
+.link-button:hover { text-decoration: underline; }
+.account-card { background: var(--sidebar-2); border-radius: 8px; padding: 10px 12px; font-size: 12px; }
+.account-label { color: #9ca3af; }
+.account-email { color: #fff; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 2px 0 8px; }
+.account-logout { background: transparent; color: var(--sidebar-text); border-color: #374151; width: 100%; }
+.account-logout:hover { color: #fff; background: #374151; }

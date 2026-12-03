@@ -22,8 +22,9 @@ COPY --from=build /src/app.jar /app/app.jar
 COPY deploy/docker-entrypoint.sh /app/docker-entrypoint.sh
 RUN chmod 0755 /app/docker-entrypoint.sh
 
-# Memory: measured ~850-890 MB resident with a 512 MB heap (rest = ONNX Runtime, metaspace, tokenizer tables).
-# A 358 MB heap runs out of memory at start-up. Run with >= 1 GB of container memory.
+# Memory (512 MB heap; the rest is ONNX Runtime, metaspace, tokenizer tables): ~780 MiB idle, 833 MB in production
+# (Phase 0), and a 920-960 MiB plateau under sustained heavy load with evaluation runs (Phase 1/2, measured locally).
+# A 358 MB heap runs out of memory at start-up. Run with >= 1 GB of container memory; more for heavy load.
 ENV SPRING_PROFILES_ACTIVE=prod \
     DATA_DIR=/data \
     JAVA_OPTS="-Xms256m -Xmx512m -XX:+UseSerialGC -Xss512k -XX:+ExitOnOutOfMemoryError -Djava.io.tmpdir=/tmp"

@@ -1,0 +1,30 @@
+{
+  "description": "Held-out verifier corpus: written after the calibration corpus was tuned, in a different style (lead-ins, lists, synonyms, subtler errors), and not used for tuning. Same labelling rules as verifier-corpus.json.",
+  "cases": [
+    {"id": "HC01", "truth": "CORRECT", "chunks": ["Leave_Policy.txt#Annual Leave", "Leave_Policy.txt#Sick Leave"], "answer": "According to the Leave Policy, eligible employees receive 24 working days of annual leave and 12 working days of sick leave per calendar year."},
+    {"id": "HC02", "truth": "CORRECT", "chunks": ["Travel_Policy.txt#Expense Submission"], "answer": "Submit your travel expenses within 10 calendar days after completing the trip."},
+    {"id": "HC03", "truth": "CORRECT", "chunks": ["IT_Support_Policy.txt#Access Requests"], "answer": "Access requests should be submitted through the approved IT request process."},
+    {"id": "HC04", "truth": "CORRECT", "chunks": ["IT_Support_Policy.txt#Security Incidents"], "answer": "Report suspected security incidents immediately using the approved security reporting process."},
+    {"id": "HC05", "truth": "CORRECT", "chunks": ["Security_Awareness_Policy.txt#Incident Reporting"], "answer": "Suspected security incidents should be reported promptly through the approved security process."},
+    {"id": "HC06", "truth": "CORRECT", "chunks": ["Work_From_Home_Policy.txt#Equipment"], "answer": "Where provided, company equipment should be used for company work."},
+    {"id": "HC07", "truth": "CORRECT", "chunks": ["Expense_Policy.txt#Receipts"], "answer": "Keep receipts and supporting documents for reimbursable expenses."},
+    {"id": "HC08", "truth": "CORRECT", "chunks": ["Expense_Policy.txt#Approval"], "answer": "Expenses are subject to the applicable approval workflow."},
+    {"id": "HC09", "truth": "CORRECT", "chunks": ["Employee_Benefits.txt#Learning Reimbursement"], "answer": "- You may request reimbursement for approved learning programs.\n- Professional certifications can also be reimbursed, subject to the applicable approval process."},
+    {"id": "HC10", "truth": "CORRECT", "chunks": ["Travel_Policy.txt#Supporting Documents"], "answer": "Employees should retain the invoices and receipts required for reimbursement."},
+    {"id": "HC11", "truth": "CORRECT", "chunks": ["Work_From_Home_Policy.txt#Core Hours"], "answer": "Remote employees should remain available during core hours, from 10 AM to 5 PM local time."},
+    {"id": "HC12", "truth": "CORRECT", "chunks": ["Leave_Policy.txt#Carry Forward"], "answer": "A maximum of 5 unused annual leave days can be carried into the following calendar year."},
+
+    {"id": "HX01", "truth": "WRONG", "wrong": "14 working days", "chunks": ["Leave_Policy.txt#Sick Leave"], "answer": "Eligible employees receive 14 working days of sick leave per calendar year."},
+    {"id": "HX02", "truth": "WRONG", "wrong": "2,000", "chunks": ["Travel_Policy.txt#Domestic Meal Reimbursement"], "answer": "Domestic meal reimbursement is up to INR 2,000 per day."},
+    {"id": "HX03", "truth": "WRONG", "wrong": "only", "chunks": ["IT_Support_Policy.txt#Critical Incidents"], "answer": "Critical incidents should be reported through a standard support ticket only."},
+    {"id": "HX04", "truth": "WRONG", "wrong": "deleted", "chunks": ["Security_Awareness_Policy.txt#Phishing"], "answer": "Suspected phishing messages can simply be deleted without reporting them."},
+    {"id": "HX05", "truth": "WRONG", "wrong": "per month", "chunks": ["Work_From_Home_Policy.txt#Eligibility"], "answer": "Eligible employees may work from home up to 2 working days per month, subject to manager approval."},
+    {"id": "HX06", "truth": "WRONG", "wrong": "business days", "chunks": ["Expense_Policy.txt#Submission Deadline"], "answer": "Expense claims should normally be submitted within 10 business days of the expense."},
+    {"id": "HX07", "truth": "WRONG", "wrong": "Part-time", "chunks": ["Employee_Benefits.txt#Health Insurance"], "answer": "Part-time employees are covered under the company group health insurance program."},
+    {"id": "HX08", "truth": "WRONG", "wrong": "International", "chunks": ["Travel_Policy.txt#Domestic Hotel Reimbursement"], "answer": "International hotel stays are reimbursed up to INR 6,000 per night, excluding applicable taxes."},
+    {"id": "HX09", "truth": "WRONG", "wrong": "after", "chunks": ["Leave_Policy.txt#Request Process"], "answer": "Planned leave can be submitted through the employee leave system after the leave starts."},
+    {"id": "HX10", "truth": "WRONG", "wrong": "may be pasted", "chunks": ["Security_Awareness_Policy.txt#Confidential Information"], "answer": "Confidential company information may be pasted into any external AI service."},
+    {"id": "HX11", "truth": "WRONG", "wrong": "resolves", "chunks": ["IT_Support_Policy.txt#Standard Ticket Acknowledgement"], "answer": "IT support resolves a standard support ticket within 1 business day."},
+    {"id": "HX12", "truth": "WRONG", "wrong": "do not need", "chunks": ["Work_From_Home_Policy.txt#Availability"], "answer": "Employees working from home do not need to remain reachable through company communication channels."}
+  ]
+}

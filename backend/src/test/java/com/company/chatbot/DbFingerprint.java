@@ -15,12 +15,19 @@ import java.util.Map;
 public final class DbFingerprint {
 
     public static final List<String> APP_TABLES = List.of("USAGE_RECORD", "CONVERSATION", "CHAT_MESSAGE", "KNOWLEDGE_CHUNK");
+    /** Every table the application owns (V1 tables plus later migrations), compared by the schema drift test. */
+    public static final List<String> SCHEMA_TABLES = List.of("USAGE_RECORD", "CONVERSATION", "CHAT_MESSAGE", "KNOWLEDGE_CHUNK",
+            "EVAL_RUN", "EVAL_RESULT", "APP_USER", "USER_SESSION");
 
     private DbFingerprint() { }
 
     public record TableState(long rows, String digest) { }
 
-    /** Row count and SHA-256 over every column of every row, ordered by the first column (the primary key). */
+    /**
+     * Row count and SHA-256 over the non-null "column=value" pairs of every row, ordered by the first column (the
+     * primary key). NULLs are skipped so a migration that only adds nullable columns leaves the digest unchanged,
+     * while any change to existing data (including a value becoming NULL) still changes it.
+     */
     public static TableState table(Connection c, String table) throws Exception {
         MessageDigest md = MessageDigest.getInstance("SHA-256");
         long rows = 0;
@@ -30,6 +37,11 @@ public final class DbFingerprint {
                 rows++;
                 for (int i = 1; i <= cols; i++) {
                     Object o = r.getObject(i);
+                    if (o == null) {
+                        continue;
+                    }
+                    md.update(r.getMetaData().getColumnName(i).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    md.update((byte) '=');
                     String v = o instanceof byte[] b ? HexFormat.of().formatHex(b)
                             : o instanceof java.sql.Blob blob ? HexFormat.of().formatHex(blob.getBytes(1, (int) blob.length()))
                             : String.valueOf(o);
@@ -55,7 +67,7 @@ public final class DbFingerprint {
      */
     public static List<String> schema(Connection c) throws SQLException {
         List<String> out = new ArrayList<>();
-        String apps = "('" + String.join("','", APP_TABLES) + "')";
+        String apps = "('" + String.join("','", SCHEMA_TABLES) + "')";
         query(c, out, "SELECT 'COL ' || TABLE_NAME || '.' || COLUMN_NAME || ' ' || DATA_TYPE || ' len=' || COALESCE(CHARACTER_MAXIMUM_LENGTH, -1)"
                 + " || ' prec=' || COALESCE(NUMERIC_PRECISION, -1) || ' null=' || IS_NULLABLE || ' identity=' || IS_IDENTITY"
                 + " FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME IN " + apps);
@@ -68,6 +80,8 @@ public final class DbFingerprint {
                 + " FROM INFORMATION_SCHEMA.INDEXES i JOIN INFORMATION_SCHEMA.INDEX_COLUMNS ic ON ic.INDEX_SCHEMA = i.INDEX_SCHEMA"
                 + " AND ic.INDEX_NAME = i.INDEX_NAME WHERE i.TABLE_SCHEMA = 'PUBLIC' AND i.TABLE_NAME IN " + apps
                 + " GROUP BY i.INDEX_NAME, i.INDEX_TYPE_NAME, i.TABLE_NAME");
+        // H2 names the index behind a UNIQUE constraint "<constraint>_INDEX_<generated>"; compare the given part only
+        out.replaceAll(s -> s.replaceAll("^(INDEX \\S+?)_INDEX_[0-9A-F]+ ", "$1 "));
         out.sort(String::compareTo);
         return out;
     }

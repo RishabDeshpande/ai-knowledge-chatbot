@@ -10,5 +10,15 @@ ai:
     output-cost-per-1k-tokens: 0.0
 rate-limit:
   requests-per-minute: 5
+  # every MockMvc request comes from 127.0.0.1: the per-IP, global and auth limits are raised here and lowered
+  # explicitly by the tests that exercise them (ThreeLayerRateLimitTest)
+  ip-requests-per-minute: 100000
+  global-requests-per-minute: 100000
+  auth-ip-requests-per-minute: 100000
 app:
   admin-token: ""
+  auth:
+    bcrypt-strength: 4     # fast hashing for tests only (production default 10)
+  evaluation:
+    live:
+      enabled: false       # tests never call a paid provider

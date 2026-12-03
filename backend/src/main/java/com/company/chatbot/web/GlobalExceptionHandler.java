@@ -26,7 +26,13 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<Map<String, Object>> api(ApiException e) {
-        return body(e.getStatus(), e.getCode(), e.getMessage());
+        ResponseEntity<Map<String, Object>> r = body(e.getStatus(), e.getCode(), e.getMessage());
+        if (e.getRetryAfterSeconds() == null) {
+            return r;
+        }
+        r.getBody().put("retryAfterSeconds", e.getRetryAfterSeconds());
+        return ResponseEntity.status(r.getStatusCode()).header("Retry-After", String.valueOf(e.getRetryAfterSeconds()))
+                .body(r.getBody());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

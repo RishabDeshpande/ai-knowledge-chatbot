@@ -3,30 +3,45 @@ package com.company.chatbot.llm;
 import com.company.chatbot.config.AiProperties;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
-import org.springframework.web.client.ResourceAccessException;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientResponseException;
+import org.springframework.http.client.reactive.JdkClientHttpConnector;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientRequestException;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
+import reactor.core.publisher.Mono;
 
 import java.net.http.HttpClient;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Client for Groq's OpenAI-compatible Chat Completions API ({@code POST {base-url}/chat/completions},
  * base URL {@code https://api.groq.com/openai/v1}).
  * <ul>
+ *   <li>Non-blocking: Spring {@link WebClient} over the JDK {@link HttpClient} with a small fixed executor
+ *       ({@code ai.groq.http-threads}); no thread waits while Groq is generating. Connect timeout
+ *       ({@code connect-timeout-seconds}), and a response timeout ({@code timeout-seconds}) after which the call is
+ *       cancelled.</li>
  *   <li>Auth: {@code Authorization: Bearer <GROQ_API_KEY>}; the key is never logged or returned.</li>
  *   <li>Output limit sent as {@code max_completion_tokens}; for gpt-oss reasoning models also
  *       {@code reasoning_effort} and {@code include_reasoning=false} (reasoning tokens are billed as output).</li>
  *   <li>Only parameters Groq supports are sent (no n, logprobs, logit_bias, messages[].name).</li>
  *   <li>Actual usage ({@code prompt_tokens}, {@code completion_tokens}, {@code total_tokens},
  *       {@code completion_tokens_details.reasoning_tokens}) is parsed from every response.</li>
+ *   <li>A 429 with a Retry-After of at most {@value #MAX_AUTO_RETRY_WAIT_SECONDS} s is retried once, after a
+ *       non-blocking delay; Groq did not process (or bill) the rejected call.</li>
  * </ul>
  */
 public class GroqChatClient implements LlmClient {
@@ -35,16 +50,26 @@ public class GroqChatClient implements LlmClient {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final AiProperties.Groq config;
-    private final RestClient restClient;
+    private final ExecutorService httpExecutor;
+    private final WebClient webClient;
 
     public GroqChatClient(AiProperties properties) {
         this.config = properties.getGroq();
-        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
-                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build());
-        factory.setReadTimeout(Duration.ofSeconds(config.getTimeoutSeconds()));
-        this.restClient = RestClient.builder()
+        AtomicInteger n = new AtomicInteger();
+        this.httpExecutor = Executors.newFixedThreadPool(Math.max(1, config.getHttpThreads()), r -> {
+            Thread t = new Thread(r, "groq-http-" + n.incrementAndGet());
+            t.setDaemon(true);
+            return t;
+        });
+        HttpClient http = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(config.getConnectTimeoutSeconds()))
+                .executor(httpExecutor)
+                .build();
+        JdkClientHttpConnector connector = new JdkClientHttpConnector(http);
+        connector.setReadTimeout(Duration.ofSeconds(config.getTimeoutSeconds()));
+        this.webClient = WebClient.builder()
                 .baseUrl(trimTrailingSlash(config.getBaseUrl()))
-                .requestFactory(factory)
+                .clientConnector(connector)
                 .build();
     }
 
@@ -65,34 +90,39 @@ public class GroqChatClient implements LlmClient {
     /** Max seconds to wait for one automatic retry when Groq answers 429 with a short Retry-After. */
     static final int MAX_AUTO_RETRY_WAIT_SECONDS = 5;
 
+    /** Blocking variant for background callers; the chat endpoint uses {@link #completeAsync}. */
     @Override
     public LlmResponse complete(LlmRequest request) {
         try {
-            return completeOnce(request);
-        } catch (LlmException e) {
-            Integer wait = e.getRetryAfterSeconds();
-            if (e.getProviderStatus() == 429 && wait != null && wait <= MAX_AUTO_RETRY_WAIT_SECONDS) {
-                log.info("Groq rate limit hit; retrying once after {} s", wait);
-                sleep(wait);
-                return completeOnce(request);
+            return completeAsync(request).join();
+        } catch (CompletionException e) {
+            if (e.getCause() instanceof RuntimeException re) {
+                throw re;
             }
             throw e;
         }
     }
 
-    private static void sleep(int seconds) {
-        try {
-            Thread.sleep(Math.max(1, seconds) * 1000L);
-        } catch (InterruptedException ie) {
-            Thread.currentThread().interrupt();
-        }
-    }
-
-    private LlmResponse completeOnce(LlmRequest request) {
+    @Override
+    public CompletableFuture<LlmResponse> completeAsync(LlmRequest request) {
         String problem = configurationProblem();
         if (problem != null) {
-            throw new LlmException(problem, true);
+            return CompletableFuture.failedFuture(new LlmException(problem, true));
         }
+        Map<String, Object> body = body(request);
+        return callOnce(body)
+                .onErrorResume(LlmException.class, e -> {
+                    Integer wait = e.getRetryAfterSeconds();
+                    if (e.getProviderStatus() == 429 && wait != null && wait <= MAX_AUTO_RETRY_WAIT_SECONDS) {
+                        log.info("Groq rate limit hit; retrying once after {} s", wait);
+                        return Mono.delay(Duration.ofSeconds(Math.max(1, wait))).then(callOnce(body));
+                    }
+                    return Mono.error(e);
+                })
+                .toFuture();
+    }
+
+    private Map<String, Object> body(LlmRequest request) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", request.model());
         body.put("messages", request.messages().stream()
@@ -107,39 +137,53 @@ public class GroqChatClient implements LlmClient {
         if (config.getIncludeReasoning() != null) {
             body.put("include_reasoning", config.getIncludeReasoning());
         }
-        try {
-            JsonNode json = restClient.post()
-                    .uri("/chat/completions")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .header("Authorization", "Bearer " + config.getApiKey())
-                    .body(body)
-                    .retrieve()
-                    .body(JsonNode.class);
-            return parse(json);
-        } catch (RestClientResponseException e) {
-            int status = e.getStatusCode().value();
-            String providerMessage = providerMessage(e.getResponseBodyAsString());
-            Integer retryAfter = parseRetryAfter(e.getResponseHeaders() == null ? null : e.getResponseHeaders().getFirst("retry-after"));
+        return body;
+    }
+
+    private Mono<LlmResponse> callOnce(Map<String, Object> body) {
+        return webClient.post()
+                .uri("/chat/completions")
+                .contentType(MediaType.APPLICATION_JSON)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + config.getApiKey())
+                .bodyValue(body)
+                .retrieve()
+                .bodyToMono(JsonNode.class)
+                .timeout(Duration.ofSeconds(config.getTimeoutSeconds()))
+                .map(GroqChatClient::parse)
+                .switchIfEmpty(Mono.error(() -> new LlmException("LLM provider returned no choices", false)))
+                .onErrorMap(e -> !(e instanceof LlmException), this::translate);
+    }
+
+    private LlmException translate(Throwable e) {
+        if (e instanceof WebClientResponseException r) {
+            int status = r.getStatusCode().value();
+            String retryHeader = r.getHeaders().getFirst("retry-after");
+            String providerMessage = providerMessage(r.getResponseBodyAsString());
+            Integer retryAfter = parseRetryAfter(retryHeader);
             log.warn("Groq returned HTTP {} ({})", status, providerMessage);
             String hint = switch (status) {
                 case 401 -> "authentication failed - check GROQ_API_KEY";
                 case 403 -> "access denied for this key or model";
                 case 404 -> "model or endpoint not found - check GROQ_MODEL / GROQ_BASE_URL";
                 case 413 -> "request too large for the model";
-                case 429 -> "Groq rate limit or quota exceeded"
-                        + (e.getResponseHeaders() != null && e.getResponseHeaders().getFirst("retry-after") != null
-                        ? " - retry after " + e.getResponseHeaders().getFirst("retry-after") + " s" : "");
+                case 429 -> "Groq rate limit or quota exceeded" + (retryHeader != null ? " - retry after " + retryHeader + " s" : "");
                 case 400 -> "request rejected";
                 default -> status >= 500 ? "Groq is temporarily unavailable" : "request rejected";
             };
-            throw new LlmException("LLM provider error (HTTP " + status + "): " + hint
+            return new LlmException("LLM provider error (HTTP " + status + "): " + hint
                     + (providerMessage.isEmpty() ? "" : " - " + providerMessage), e, status, retryAfter);
-        } catch (ResourceAccessException e) {
-            boolean timeout = e.getMostSpecificCause() instanceof HttpTimeoutException;
-            throw new LlmException(timeout
-                    ? "The LLM provider did not respond within " + config.getTimeoutSeconds() + " s"
-                    : "Could not reach the LLM provider: " + e.getMostSpecificCause().getClass().getSimpleName(), e);
         }
+        Throwable root = e;
+        while (root.getCause() != null && root.getCause() != root) {
+            root = root.getCause();
+        }
+        if (e instanceof TimeoutException || root instanceof HttpTimeoutException || root instanceof TimeoutException) {
+            return new LlmException("The LLM provider did not respond within " + config.getTimeoutSeconds() + " s", e);
+        }
+        if (e instanceof WebClientRequestException) {
+            return new LlmException("Could not reach the LLM provider: " + root.getClass().getSimpleName(), e);
+        }
+        return new LlmException("LLM provider call failed: " + root.getClass().getSimpleName(), e);
     }
 
     static LlmResponse parse(JsonNode json) {
@@ -188,5 +232,10 @@ public class GroqChatClient implements LlmClient {
 
     private static String trimTrailingSlash(String url) {
         return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
+    }
+
+    @PreDestroy
+    void shutdown() {
+        httpExecutor.shutdownNow();
     }
 }

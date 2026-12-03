@@ -10,7 +10,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 class UsageApiTest extends AbstractIntegrationTest {
 
     private JsonNode fetch(String url, String user) throws Exception {
-        return json.readTree(mvc.perform(get(url).header("X-User-Id", user)).andReturn().getResponse().getContentAsString());
+        return json.readTree(mvc.perform(get(url).with(as(user))).andReturn().getResponse().getContentAsString());
     }
 
     @Test
@@ -42,9 +42,12 @@ class UsageApiTest extends AbstractIntegrationTest {
         assertThat(budget.path("tokensUsedToday").asLong()).isEqualTo(u.path("totalTokens").asLong());
         assertThat(budget.path("maxDailyTokens").asLong()).isEqualTo(10000);
 
-        JsonNode all = fetch("/api/usage", user);
-        assertThat(all.path("scope").asText()).isEqualTo("all");
-        assertThat(all.path("requests").asLong()).isGreaterThanOrEqualTo(2);
+        // the default scope is the caller's own usage; all-users analytics need ADMIN_TOKEN (not set in this profile)
+        JsonNode dflt = fetch("/api/usage", user);
+        assertThat(dflt.path("scope").asText()).isEqualTo("user:" + user);
+        assertThat(dflt.path("requests").asLong()).isEqualTo(2);
+        JsonNode all = fetch("/api/usage?scope=all", user);
+        assertThat(all.path("error").asText()).isEqualTo("ANALYTICS_REQUIRE_ADMIN_TOKEN");
         assertThat(b.path("status").asText()).isEqualTo("NOT_FOUND");
     }
 }

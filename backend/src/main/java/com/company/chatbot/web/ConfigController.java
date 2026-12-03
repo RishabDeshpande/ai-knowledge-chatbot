@@ -1,5 +1,6 @@
 package com.company.chatbot.web;
 
+import com.company.chatbot.auth.AuthProperties;
 import com.company.chatbot.config.AiProperties;
 import com.company.chatbot.config.RateLimitProperties;
 import com.company.chatbot.llm.LlmClient;
@@ -21,8 +22,11 @@ public class ConfigController {
     private final LlmClient llm;
     private final CostCalculator costs;
     private final AdminGuard adminGuard;
+    private final AuthProperties auth;
 
-    public ConfigController(AiProperties ai, RateLimitProperties rateLimit, LlmClient llm, CostCalculator costs, AdminGuard adminGuard) {
+    public ConfigController(AiProperties ai, RateLimitProperties rateLimit, LlmClient llm, CostCalculator costs, AdminGuard adminGuard,
+                            AuthProperties auth) {
+        this.auth = auth;
         this.ai = ai;
         this.rateLimit = rateLimit;
         this.llm = llm;
@@ -51,7 +55,10 @@ public class ConfigController {
                 "outputCostPer1kTokens", price.getOutputCostPer1kTokens(), "currency", costs.currency()));
         m.put("budget", Map.of("maxDailyTokensPerUser", ai.getBudget().getMaxDailyTokensPerUser(),
                 "maxDailyCostPerUser", ai.getBudget().getMaxDailyCostPerUser()));
-        m.put("rateLimit", Map.of("enabled", rateLimit.isEnabled(), "requestsPerMinute", rateLimit.getRequestsPerMinute()));
+        m.put("rateLimit", Map.of("enabled", rateLimit.isEnabled(), "requestsPerMinute", rateLimit.getRequestsPerMinute(),
+                "ipRequestsPerMinute", rateLimit.getIpRequestsPerMinute(),
+                "globalRequestsPerMinute", rateLimit.getGlobalRequestsPerMinute()));
+        m.put("auth", Map.of("signupEnabled", auth.isSignupEnabled(), "minPasswordLength", auth.getMinPasswordLength()));
         m.put("adminTokenRequired", adminGuard.enabled());
         return m;
     }

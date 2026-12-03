@@ -10,7 +10,29 @@
   <script src="app.js" defer></script>
 </head>
 <body>
-<div class="app">
+<div class="auth-screen hidden" id="auth-screen">
+  <form class="auth-card" id="auth-form" novalidate>
+    <div class="brand auth-brand">
+      <div class="brand-mark" aria-hidden="true">KB</div>
+      <div>
+        <div class="auth-title" id="auth-title">Sign in</div>
+        <div class="muted" id="auth-sub">to the Policy Knowledge Assistant</div>
+      </div>
+    </div>
+    <label class="auth-label" for="auth-email">E-mail</label>
+    <input class="input" id="auth-email" type="email" autocomplete="username" maxlength="254" required>
+    <label class="auth-label" for="auth-password">Password</label>
+    <input class="input" id="auth-password" type="password" autocomplete="current-password" maxlength="200" required>
+    <div class="auth-hint muted" id="auth-hint"></div>
+    <div class="auth-error hidden" id="auth-error" role="alert"></div>
+    <button class="btn btn-primary auth-submit" id="auth-submit" type="submit">Sign in</button>
+    <div class="auth-switch">
+      <span id="auth-switch-text">No account yet?</span>
+      <button class="link-button" id="auth-switch" type="button">Create one</button>
+    </div>
+  </form>
+</div>
+<div class="app hidden" id="app">
   <aside class="sidebar" aria-label="Main navigation">
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">KB</div>
@@ -24,8 +46,14 @@
       <button class="nav-item" data-view="analytics" type="button">Usage analytics</button>
       <button class="nav-item" data-view="kb" type="button">Knowledge base</button>
       <button class="nav-item" data-view="experiment" type="button">Optimization experiment</button>
+      <button class="nav-item" data-view="evaluation" type="button">RAG evaluation</button>
     </nav>
     <div class="sidebar-footer">
+      <div class="account-card">
+        <div class="account-label">Signed in as</div>
+        <div class="account-email" id="account-email">–</div>
+        <button class="btn btn-ghost btn-sm account-logout" id="logout" type="button">Sign out</button>
+      </div>
       <div class="status-card" id="status-card">
         <div class="status-row"><span class="dot" id="llm-dot"></span><span id="llm-label">Connecting…</span></div>
         <div class="status-meta" id="llm-meta"></div>
@@ -98,8 +126,8 @@
           </div>
           <div class="toolbar">
             <div class="segmented" role="group" aria-label="Scope">
-              <button type="button" class="seg active" data-scope="all">All users</button>
-              <button type="button" class="seg" data-scope="me">Only me</button>
+              <button type="button" class="seg active" data-scope="me">Only me</button>
+              <button type="button" class="seg" data-scope="all" title="Requires the admin token">All users (admin)</button>
             </div>
             <button class="btn btn-ghost btn-sm" id="refresh-usage" type="button">Refresh</button>
           </div>
@@ -183,6 +211,50 @@
         <div id="experiment-results">
           <div class="empty-card">No experiment has been run since the server started. Running it makes 40 chat requests (daily budgets are bypassed for this admin run; usage is still recorded).</div>
         </div>
+      </div>
+    </section>
+
+    <!-- EVALUATION -->
+    <section class="view" id="view-evaluation" aria-label="RAG evaluation">
+      <div class="page">
+        <header class="page-header">
+          <div>
+            <h1>RAG evaluation</h1>
+            <p class="muted">Runs the versioned evaluation dataset through the live pipeline. Retrieval mode is offline (no LLM calls); Full mode also generates and grades answers.</p>
+          </div>
+          <div class="toolbar">
+            <label class="select-label" for="eval-mode">Mode</label>
+            <select class="select" id="eval-mode">
+              <option value="RETRIEVAL">Retrieval (offline)</option>
+              <option value="FULL">Full (answers)</option>
+            </select>
+            <label class="select-label" for="eval-split">Split</label>
+            <select class="select" id="eval-split">
+              <option value="ALL">All</option>
+              <option value="CALIBRATION">Calibration</option>
+              <option value="HELD_OUT">Held-out</option>
+            </select>
+            <input class="input input-sm" id="eval-label" type="text" maxlength="100" placeholder="Label (optional)" aria-label="Run label">
+            <button class="btn btn-primary btn-sm" id="eval-start" type="button">Start run</button>
+          </div>
+        </header>
+        <p class="muted" id="eval-dataset">Loading dataset…</p>
+        <div class="card">
+          <div class="card-head">
+            <h3>Run history</h3>
+            <div class="toolbar">
+              <label class="select-label" for="eval-baseline">Baseline</label>
+              <select class="select" id="eval-baseline" aria-label="Baseline run"></select>
+              <label class="select-label" for="eval-candidate">Candidate</label>
+              <select class="select" id="eval-candidate" aria-label="Candidate run"></select>
+              <button class="btn btn-sm" id="eval-compare" type="button">Compare</button>
+              <button class="btn btn-sm" id="eval-refresh" type="button">Refresh</button>
+            </div>
+          </div>
+          <div class="table-scroll" id="eval-runs"></div>
+        </div>
+        <div id="eval-comparison"></div>
+        <div id="eval-detail"></div>
       </div>
     </section>
   </main>

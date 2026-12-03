@@ -2,7 +2,7 @@ package com.company.chatbot.conversation;
 
 import com.company.chatbot.usage.UsageRecord;
 import com.company.chatbot.usage.UsageService;
-import com.company.chatbot.web.ClientIdentity;
+import com.company.chatbot.auth.CurrentUser;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -33,7 +33,8 @@ public class ConversationController {
 
     public record MessageDto(Long id, String role, String content, String status, List<String> sources,
                              Integer inputTokens, Integer outputTokens, Integer totalTokens, Double estimatedCost,
-                             String requestId, String createdAt) { }
+                             String requestId, String createdAt,
+                             @com.fasterxml.jackson.annotation.JsonRawValue String verification) { }
 
     public record ConversationUsageDto(long requests, long inputTokens, long outputTokens, long totalTokens, double estimatedCost) { }
 
@@ -44,13 +45,13 @@ public class ConversationController {
 
     @PostMapping
     public ResponseEntity<ConversationDetailDto> create(@RequestBody(required = false) CreateRequest body, HttpServletRequest http) {
-        Conversation c = service.create(ClientIdentity.resolve(http), body == null ? null : body.title());
+        Conversation c = service.create(CurrentUser.require(http), body == null ? null : body.title());
         return ResponseEntity.status(HttpStatus.CREATED).body(detail(c));
     }
 
     @GetMapping
     public List<ConversationSummaryDto> list(HttpServletRequest http) {
-        return service.list(ClientIdentity.resolve(http)).stream()
+        return service.list(CurrentUser.require(http)).stream()
                 .map(c -> new ConversationSummaryDto(c.getId(), c.getTitle(), c.getCreatedAt().toString(),
                         c.getUpdatedAt().toString(), service.messageCount(c.getId())))
                 .toList();
@@ -58,25 +59,25 @@ public class ConversationController {
 
     @GetMapping("/{id}")
     public ConversationDetailDto get(@PathVariable String id, HttpServletRequest http) {
-        return detail(service.get(id, ClientIdentity.resolve(http)));
+        return detail(service.get(id, CurrentUser.require(http)));
     }
 
     @DeleteMapping("/{id}")
     public Map<String, Object> delete(@PathVariable String id, HttpServletRequest http) {
-        service.delete(id, ClientIdentity.resolve(http));
+        service.delete(id, CurrentUser.require(http));
         return Map.of("deleted", true, "conversationId", id);
     }
 
     @PostMapping("/{id}/clear")
     public ConversationDetailDto clear(@PathVariable String id, HttpServletRequest http) {
-        return detail(service.clear(id, ClientIdentity.resolve(http)));
+        return detail(service.clear(id, CurrentUser.require(http)));
     }
 
     private ConversationDetailDto detail(Conversation c) {
         List<MessageDto> messages = service.messages(c.getId()).stream()
                 .map(m -> new MessageDto(m.getId(), m.getRole().name(), m.getContent(), m.getStatus(), m.sourceList(),
                         m.getInputTokens(), m.getOutputTokens(), m.getTotalTokens(), m.getEstimatedCost(),
-                        m.getRequestId(), m.getCreatedAt().toString()))
+                        m.getRequestId(), m.getCreatedAt().toString(), m.getVerificationJson()))
                 .toList();
         List<UsageRecord> records = usage.forConversation(c.getId());
         ConversationUsageDto u = new ConversationUsageDto(records.size(),

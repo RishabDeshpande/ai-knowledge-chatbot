@@ -3,11 +3,14 @@
   'use strict';
 
   const API = (window.CHATBOT_API_BASE || '').replace(/\/$/, '');
-  const USER_KEY = 'kb-assistant-user-id';
+  // Requests carry the HttpOnly session cookie set by /api/auth/login or /signup; the page never sees the token.
+  const CREDENTIALS = API ? 'include' : 'same-origin';
+  const LEGACY_USER_KEY = 'kb-assistant-user-id';   // the pre-account anonymous id; no longer used or sent
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const state = {
-    userId: getUserId(),
+    account: null,
+    authMode: 'login',
     config: null,
     conversations: [],
     currentId: null,
@@ -15,7 +18,7 @@
     responses: new Map(), // requestId -> full ChatResponse (available for answers produced in this session)
     selectedRequestId: null,
     sending: false,
-    usageScope: 'all',
+    usageScope: 'me',
     selectedDoc: null,
   };
 
@@ -27,16 +30,6 @@
   ];
 
   // ---------- helpers ----------
-  function getUserId() {
-    let id = localStorage.getItem(USER_KEY);
-    if (!id || !/^[A-Za-z0-9_.@-]{1,64}$/.test(id)) {
-      const rnd = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()).replace(/[^a-z0-9]/gi, '');
-      id = 'user-' + rnd.slice(0, 16);
-      localStorage.setItem(USER_KEY, id);
-    }
-    return id;
-  }
-
   function $(id) { return document.getElementById(id); }
 
   function el(tag, attrs, children) {
@@ -108,12 +101,13 @@
 
   async function api(path, options) {
     const opts = Object.assign({ method: 'GET' }, options || {});
-    const headers = Object.assign({ 'X-User-Id': state.userId }, opts.headers || {});
+    const headers = Object.assign({}, opts.headers || {});
     if (opts.body !== undefined && typeof opts.body !== 'string') {
       headers['Content-Type'] = 'application/json';
       opts.body = JSON.stringify(opts.body);
     }
     opts.headers = headers;
+    opts.credentials = CREDENTIALS;
     let res;
     try {
       res = await fetch(API + path, opts);
@@ -129,9 +123,114 @@
       const err = new Error((data && data.message) || ('Request failed (HTTP ' + res.status + ')'));
       err.status = res.status;
       err.data = data;
+      err.retryAfter = Number(res.headers.get('Retry-After')) || (data && data.retryAfterSeconds) || null;
+      // the session ended (expired, signed out elsewhere): back to the sign-in screen
+      if (res.status === 401 && data && data.error === 'AUTH_REQUIRED' && state.account && !path.startsWith('/api/auth/')) {
+        signedOut('Your session has ended. Please sign in again.');
+      }
       throw err;
     }
     return data;
+  }
+
+  // ---------- accounts ----------
+  function setAuthMode(mode) {
+    state.authMode = mode;
+    const signup = mode === 'signup';
+    $('auth-title').textContent = signup ? 'Create an account' : 'Sign in';
+    $('auth-submit').textContent = signup ? 'Create account' : 'Sign in';
+    $('auth-switch-text').textContent = signup ? 'Already have an account?' : 'No account yet?';
+    $('auth-switch').textContent = signup ? 'Sign in' : 'Create one';
+    $('auth-password').setAttribute('autocomplete', signup ? 'new-password' : 'current-password');
+    const minLen = (state.config && state.config.auth && state.config.auth.minPasswordLength) || 8;
+    $('auth-hint').textContent = signup ? `At least ${minLen} characters. Your conversations and usage are private to your account.` : '';
+    const signupAllowed = !(state.config && state.config.auth && state.config.auth.signupEnabled === false);
+    $('auth-switch').parentElement.classList.toggle('hidden', !signupAllowed && !signup);
+    $('auth-error').classList.add('hidden');
+  }
+
+  function showAuth(message) {
+    $('app').classList.add('hidden');
+    $('auth-screen').classList.remove('hidden');
+    setAuthMode(state.authMode);
+    if (message) {
+      $('auth-error').textContent = message;
+      $('auth-error').classList.remove('hidden');
+    }
+    $('auth-email').focus();
+  }
+
+  function signedIn(account) {
+    state.account = account;
+    try { localStorage.removeItem(LEGACY_USER_KEY); } catch (e) { /* ignore */ }
+    $('account-email').textContent = account.email;
+    $('account-email').title = account.email;
+    $('auth-screen').classList.add('hidden');
+    $('app').classList.remove('hidden');
+    $('auth-password').value = '';
+    resetSession();
+    loadBudget();
+    loadConversations();
+    showView('chat');
+  }
+
+  function signedOut(message) {
+    state.account = null;
+    resetSession();
+    showAuth(message);
+  }
+
+  /** Forget everything shown for the previous account. */
+  function resetSession() {
+    state.conversations = [];
+    state.currentId = null;
+    state.messages = [];
+    state.responses = new Map();
+    state.selectedRequestId = null;
+    renderConversationList();
+    renderMessages();
+    $('chat-title').textContent = 'New conversation';
+    $('clear-conversation').disabled = true;
+    $('delete-conversation').disabled = true;
+  }
+
+  async function submitAuth(ev) {
+    ev.preventDefault();
+    const email = $('auth-email').value.trim();
+    const password = $('auth-password').value;
+    const errorBox = $('auth-error');
+    errorBox.classList.add('hidden');
+    if (!email || !password) {
+      errorBox.textContent = 'Enter your e-mail address and password.';
+      errorBox.classList.remove('hidden');
+      return;
+    }
+    $('auth-submit').disabled = true;
+    try {
+      const path = state.authMode === 'signup' ? '/api/auth/signup' : '/api/auth/login';
+      signedIn(await api(path, { method: 'POST', body: { email, password } }));
+    } catch (e) {
+      let msg = e.message;
+      if (e.status === 429 && e.retryAfter) msg += ` Try again in ${e.retryAfter} s.`;
+      errorBox.textContent = msg;
+      errorBox.classList.remove('hidden');
+    } finally {
+      $('auth-submit').disabled = false;
+    }
+  }
+
+  async function logout() {
+    try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) { /* the session is gone either way */ }
+    signedOut();
+  }
+
+  async function restoreSession() {
+    try {
+      signedIn(await api('/api/auth/me'));
+    } catch (e) {
+      if (e.status === 401) showAuth();
+      else showAuth(e.message);
+    }
   }
 
   function adminHeaders() {
@@ -146,6 +245,7 @@
     if (name === 'analytics') loadUsage();
     if (name === 'kb') loadKnowledgeBase();
     if (name === 'experiment') loadLatestExperiment();
+    if (name === 'evaluation') loadEvaluation();
   }
 
   // ---------- config & budget ----------
@@ -156,7 +256,7 @@
       $('llm-dot').className = 'dot ' + (c.llmReady ? 'ok' : 'bad');
       $('llm-label').textContent = c.llmReady ? (c.provider === 'local' ? 'Offline extractive mode' : 'LLM connected') : 'LLM not configured';
       $('llm-meta').textContent = c.llmReady
-        ? `${c.provider} · ${c.model} · ${c.rateLimit.requestsPerMinute} req/min`
+        ? `${c.provider} · ${c.model} · ${c.rateLimit.requestsPerMinute} req/min per user`
         : c.llmProblem;
       $('mode-select').value = c.defaultMode || 'OPTIMIZED';
       $('admin-token').classList.toggle('hidden', !c.adminTokenRequired);
@@ -315,6 +415,8 @@
     if (m.status === 'NOT_FOUND') meta.push(el('span', { class: 'badge neutral', text: 'Not in knowledge base' }));
     if (m.status === 'BUDGET_EXCEEDED') meta.push(el('span', { class: 'badge warn', text: 'Budget reached' }));
     if (m.status === 'ERROR') meta.push(el('span', { class: 'badge bad', text: 'Error' }));
+    const vb = verificationBadge(m.verification);
+    if (vb) meta.push(vb);
     if (m.totalTokens !== null && m.totalTokens !== undefined && m.status !== 'ERROR') {
       meta.push(el('span', { class: 'num', text: `${fmtInt(m.inputTokens)} in · ${fmtInt(m.outputTokens)} out · ${fmtCost(m.estimatedCost)}` }));
     }
@@ -328,6 +430,60 @@
       node.querySelector('.bubble').addEventListener('click', () => selectMessage(m));
     }
     return node;
+  }
+
+  // ---------- claim verification ----------
+  const VERIFICATION_LABEL = {
+    VERIFIED: ['Claims supported by sources', 'ok'], PARTIALLY_VERIFIED: ['Partly verified', 'warn'],
+    UNVERIFIED: ['Not verified', 'warn'], CONTRADICTED: ['Conflicts with sources', 'bad'], ERROR: ['Check unavailable', 'neutral'],
+  };
+  const OUTCOME_LABEL = {
+    SUPPORTED: ['Supported', 'ok'], PARTIALLY_SUPPORTED: ['Partly supported', 'warn'], CONTRADICTED: ['Contradicted', 'bad'],
+    UNSUPPORTED: ['Unsupported', 'bad'], UNVERIFIABLE: ['Not checkable', 'neutral'],
+  };
+
+  function verificationBadge(v) {
+    if (!v || v.status === 'NOT_APPLICABLE') return null;
+    if (v.action === 'WITHHELD') return el('span', { class: 'badge bad', text: 'Answer withheld: conflicted with sources' });
+    const [text, cls] = VERIFICATION_LABEL[v.status] || [v.status, 'neutral'];
+    return el('span', { class: 'badge ' + cls, title: 'Automatic lexical check of each statement against the retrieved passages', text });
+  }
+
+  function verificationSection(v) {
+    const wrap = el('div', { class: 'claims' });
+    if (v.status === 'ERROR') {
+      wrap.appendChild(el('p', { class: 'muted', text: 'The automatic check failed for this answer; it is shown unverified.' }));
+      return section('Claim verification', wrap);
+    }
+    const c = v.counts || {};
+    const summary = ['SUPPORTED', 'PARTIALLY_SUPPORTED', 'CONTRADICTED', 'UNSUPPORTED', 'UNVERIFIABLE']
+      .filter(k => c[k]).map(k => `${c[k]} ${OUTCOME_LABEL[k][0].toLowerCase()}`).join(' · ') || 'no factual statements';
+    wrap.appendChild(el('p', { class: 'claims-summary' }, [verificationBadge(v) || badge('No factual claims', 'neutral'), ' ', summary,
+      v.action === 'QUALIFIED' ? ' · a verification note was added to the answer' : '',
+      v.action === 'WITHHELD' ? ' · the drafted answer was withheld' : '']));
+    (v.claims || []).forEach(cl => {
+      const [label, cls] = OUTCOME_LABEL[cl.outcome] || [cl.outcome, 'neutral'];
+      const item = el('div', { class: 'claim' }, [
+        el('div', { class: 'claim-head' }, [badge(label, cls),
+          el('span', { class: 'num muted', text: `strength ${fmtDec(cl.strength, 2)} · ${String(cl.confidence || '').toLowerCase()} confidence` })]),
+        el('p', { class: 'claim-text', text: cl.text }),
+        cl.explanation ? el('p', { class: 'claim-expl muted', text: cl.explanation }) : null,
+      ]);
+      (cl.evidence || []).forEach(e => item.appendChild(el('div', { class: 'claim-evidence ' + String(e.relation).toLowerCase() }, [
+        el('div', { class: 'citation-head' }, [el('span', { text: `${e.source}${e.section ? ' · ' + e.section : ''}` }),
+          el('span', { text: { SUPPORTS: 'supports', CONTRADICTS: 'contradicts', RELATED: 'closest passage' }[e.relation] || e.relation })]),
+        el('p', { text: e.excerpt }),
+      ])));
+      if (cl.citedSource === false) item.appendChild(el('p', { class: 'claim-expl muted', text: 'The supporting document was not among the cited sources.' }));
+      wrap.appendChild(item);
+    });
+    const a = v.citations;
+    if (a && a.citedWithoutSupport && a.citedWithoutSupport.length) {
+      wrap.appendChild(el('p', { class: 'muted', text: 'Cited but supporting no statement: ' + a.citedWithoutSupport.join(', ') }));
+    }
+    if (a && a.inferred) wrap.appendChild(el('p', { class: 'muted', text: 'The model cited no sources; they were inferred from the retrieved passages.' }));
+    wrap.appendChild(el('p', { class: 'claims-method muted', text: 'Method: ' + v.method + '. Statements are matched to the retrieved passages by wording, numbers and negation; paraphrases may show as unsupported.' }));
+    return section('Claim verification', wrap);
   }
 
   function selectMessage(m) {
@@ -372,7 +528,7 @@
       const assistant = {
         role: 'ASSISTANT', content: res.answer, status: res.status, sources: res.sources, requestId: res.requestId,
         inputTokens: res.usage.inputTokens, outputTokens: res.usage.outputTokens, totalTokens: res.usage.totalTokens,
-        estimatedCost: res.usage.estimatedCost, createdAt: res.timestamp,
+        estimatedCost: res.usage.estimatedCost, createdAt: res.timestamp, verification: res.verification,
       };
       state.messages.push(assistant);
       state.selectedRequestId = res.requestId;
@@ -387,7 +543,9 @@
       if (wasNew) renderConversationList();
     } catch (e) {
       let msg = e.message;
-      if (e.status === 429) msg = 'Rate limit reached: ' + e.message;
+      if (e.status === 429) msg = 'Rate limit reached: ' + e.message + (e.retryAfter ? ` Try again in ${e.retryAfter} s.` : '');
+      else if (e.status === 503 && e.data && e.data.error === 'LLM_OVERLOADED') msg = e.message;
+      if (e.status === 401) msg = 'Please sign in again.';
       state.messages.push({ role: 'ASSISTANT', content: msg, status: 'ERROR', createdAt: new Date().toISOString() });
       renderMessages();
       if (e.status === 404) { state.currentId = null; loadConversations(); }
@@ -427,6 +585,7 @@
       body.appendChild(section('Sources', r.sources && r.sources.length
         ? el('div', { class: 'chips' }, r.sources.map(s => el('span', { class: 'chip', text: s })))
         : el('p', { class: 'muted', text: 'No sources cited.' })));
+      if (r.verification) body.appendChild(verificationSection(r.verification));
       body.appendChild(el('p', { class: 'muted', text: 'Retrieval and memory details are shown for answers generated in this browser session. Full records are in Usage analytics.' }));
       return;
     }
@@ -463,6 +622,7 @@
         ['Summary used', m.summaryUsed ? 'Yes' : 'No'],
       ])));
     }
+    if (r.verification) body.appendChild(verificationSection(r.verification));
     if (r.citations && r.citations.length) {
       body.appendChild(section('Cited passages', el('div', null, r.citations.map(c => el('div', { class: 'citation' }, [
         el('div', { class: 'citation-head' }, [el('span', { text: c.source }), el('span', { text: 'similarity ' + fmtDec(c.score, 3) })]),
@@ -506,12 +666,31 @@
   // ---------- analytics ----------
   async function loadUsage() {
     try {
+      // All-users analytics contain other users' data: the server requires the admin token for them.
+      const opts = state.usageScope === 'all' ? { headers: adminHeaders() } : undefined;
       const [s, records] = await Promise.all([
-        api('/api/usage?scope=' + state.usageScope),
-        api('/api/usage/records?limit=50&scope=' + state.usageScope),
+        api('/api/usage?scope=' + state.usageScope, opts),
+        api('/api/usage/records?limit=50&scope=' + state.usageScope, opts),
       ]);
       renderUsage(s, records);
-    } catch (e) { toast(e.message, true); }
+    } catch (e) {
+      if (e.status === 403 && state.usageScope === 'all') {
+        // ANALYTICS_REQUIRE_ADMIN_TOKEN: no token is configured, so the token field is hidden; say only that.
+        // FORBIDDEN: a token is configured (the field is shown) but the one entered is missing or wrong.
+        const configured = !(e.data && e.data.error === 'ANALYTICS_REQUIRE_ADMIN_TOKEN');
+        toast(configured ? 'All-users analytics need a valid admin token: enter it on the Optimization experiment page. Showing your own usage.'
+                         : e.message + '. Showing your own usage.', true);
+        // Never leave the "All users" view showing the caller's own (or stale) numbers: switch back and reload.
+        setUsageScope('me');
+        return loadUsage();
+      }
+      toast(e.message, true);
+    }
+  }
+
+  function setUsageScope(scope) {
+    state.usageScope = scope;
+    document.querySelectorAll('.seg').forEach(x => x.classList.toggle('active', x.dataset.scope === scope));
   }
 
   function kpi(label, value, sub, cls) {
@@ -799,6 +978,235 @@
     return wrap;
   }
 
+  // ---------- RAG evaluation ----------
+  const evalState = { dataset: null, runs: [], selectedId: null, onlyFailures: true, pollTimer: null };
+
+  function fmtRate(v) { return v === null || v === undefined ? '–' : fmtDec(v * 100, 1) + '%'; }
+  function num(v, d) { return v === null || v === undefined ? '–' : fmtDec(v, d === undefined ? 3 : d); }
+  const OUTCOME_BADGE = { PASS: 'ok', FAIL: 'bad', DEFERRED: 'neutral', ERROR: 'warn' };
+  const RUN_BADGE = { COMPLETED: 'ok', RUNNING: 'neutral', STOPPED_LIMIT: 'warn', FAILED: 'bad', INTERRUPTED: 'warn' };
+  function badge(text, cls) { return el('span', { class: 'badge ' + (cls || 'neutral'), text }); }
+
+  async function loadEvaluation() {
+    try {
+      evalState.dataset = await api('/api/evaluations/dataset');
+      const d = evalState.dataset;
+      const cats = Object.entries(d.byCategory).map(([k, v]) => `${k.toLowerCase().replace(/_/g, ' ')} ${v}`).join(' · ');
+      const live = d.liveEvaluation;
+      $('eval-dataset').textContent = `Dataset “${d.name}” v${d.version} · ${d.cases} cases (${cats}) · `
+        + `calibration ${d.bySplit.CALIBRATION || 0} / held-out ${d.bySplit.HELD_OUT || 0} · sha ${d.sha256.slice(0, 12)}`
+        + (d.valid ? '' : ' · INVALID: ' + d.problems.concat(d.indexProblems).slice(0, 2).join('; '))
+        + ` · Full mode uses provider “${live.provider}”` + (live.live ? (live.enabled ? ` (live: max ${live.maxCases} cases, ${live.maxLlmCalls} calls, ${fmtCostNum(live.maxCost)} ${currency()})` : ' (live runs disabled)') : ' (offline)');
+    } catch (e) { $('eval-dataset').textContent = e.message; }
+    await loadEvalRuns();
+  }
+
+  async function loadEvalRuns() {
+    try {
+      evalState.runs = await api('/api/evaluations/runs?limit=50');
+    } catch (e) { toast(e.message, true); return; }
+    renderEvalRuns();
+    if (!evalState.selectedId && evalState.runs.length) evalState.selectedId = evalState.runs[0].id;
+    if (evalState.selectedId) loadEvalRun(evalState.selectedId);
+  }
+
+  function runName(r) {
+    return `${fmtTime(r.createdAt)} · ${r.label || r.mode.toLowerCase()} · ${r.split.toLowerCase()}`;
+  }
+
+  function renderEvalRuns() {
+    const runs = evalState.runs;
+    const rows = runs.map(r => {
+      const m = r.metrics;
+      return {
+        active: r.id === evalState.selectedId,
+        onclick: () => { evalState.selectedId = r.id; renderEvalRuns(); loadEvalRun(r.id); },
+        cells: [fmtTime(r.createdAt), r.label || '–', r.mode + (r.live ? ' · live' : ''), r.split, badge(r.status, RUN_BADGE[r.status]),
+          `${r.completedCases}/${r.caseCount}`, m ? fmtRate(m.counts.passRate) : '–',
+          m ? fmtRate(m.retrieval.recallAtK['5'] !== undefined ? m.retrieval.recallAtK['5'] : null) : '–',
+          m ? num(m.retrieval.mrr) : '–', m && m.answers ? num(m.answers.factScore) : '–', r.llmCalls ? fmtInt(r.llmCalls) : '0'],
+      };
+    });
+    clear($('eval-runs')).appendChild(table(
+      ['Started', 'Label', 'Mode', 'Split', 'Status', 'Cases', 'Pass rate', 'Recall@5', 'MRR', 'Fact score', 'LLM calls'], rows,
+      { right: [5, 6, 7, 8, 9, 10], empty: 'No evaluation runs yet. Start a Retrieval run — it is offline and takes about a second.' }));
+    for (const [id, pick] of [['eval-baseline', 1], ['eval-candidate', 0]]) {
+      const sel = clear($(id));
+      runs.filter(r => r.status !== 'RUNNING').forEach((r, i) => {
+        const o = el('option', { value: r.id, text: runName(r) });
+        if (i === pick) o.selected = true;
+        sel.appendChild(o);
+      });
+    }
+  }
+
+  async function startEvaluation() {
+    const mode = $('eval-mode').value;
+    const body = { mode, split: $('eval-split').value, label: $('eval-label').value.trim() || null };
+    const live = evalState.dataset && evalState.dataset.liveEvaluation;
+    if (mode === 'FULL' && live && live.live) {
+      if (!window.confirm(`This Full run calls the paid provider “${live.provider}” for every case (limit ${live.maxCases} cases, ${fmtCostNum(live.maxCost)} ${currency()}). Continue?`)) return;
+      body.allowLive = true;
+    }
+    const btn = $('eval-start');
+    btn.disabled = true;
+    try {
+      const r = await api('/api/evaluations/runs', { method: 'POST', headers: adminHeaders(), body });
+      evalState.selectedId = r.id;
+      toast(`Run started: ${r.caseCount} cases`);
+      await loadEvalRuns();
+    } catch (e) {
+      toast(e.status === 403 && /token/i.test(e.message) ? 'Admin token required: enter it on the Optimization page.' : e.message, true);
+    } finally { btn.disabled = false; }
+  }
+
+  async function loadEvalRun(id) {
+    clearTimeout(evalState.pollTimer);
+    let d;
+    try { d = await api('/api/evaluations/runs/' + encodeURIComponent(id)); } catch (e) { toast(e.message, true); return; }
+    if (evalState.selectedId !== id) return;
+    renderEvalDetail(d);
+    if (d.run.status === 'RUNNING') {
+      evalState.pollTimer = setTimeout(() => {
+        if ($('view-evaluation').classList.contains('active')) {
+          loadEvalRun(id).then(() => { if (evalState.runs.some(r => r.id === id && r.status === 'RUNNING')) refreshRunList(); });
+        }
+      }, 1000);
+    }
+  }
+
+  async function refreshRunList() {
+    try { evalState.runs = await api('/api/evaluations/runs?limit=50'); renderEvalRuns(); } catch (e) { /* keep the current list */ }
+  }
+
+  function renderEvalDetail(d) {
+    const box = clear($('eval-detail'));
+    const r = d.run, m = r.metrics;
+    const wrap = el('div', { class: 'eval-stack' });
+    box.appendChild(wrap);
+    wrap.appendChild(el('p', { class: 'muted' }, [badge(r.status, RUN_BADGE[r.status]), ' ',
+      `${r.label ? r.label + ' · ' : ''}${r.mode} mode · ${r.split} · pipeline ${r.pipelineMode} · dataset v${r.datasetVersion}`
+      + (r.mode === 'FULL' ? ` · ${r.provider} / ${r.model}${r.live ? ' (live)' : ''}` : ' · no LLM')
+      + ` · ${r.completedCases}/${r.caseCount} cases` + (r.error ? ` · ${r.error}` : '')]));
+    if (!m) {
+      wrap.appendChild(el('div', { class: 'empty-card', text: r.status === 'RUNNING' ? `Running… ${r.completedCases} of ${r.caseCount} cases done.` : 'No metrics for this run.' }));
+      return;
+    }
+    const rt = m.retrieval, g = m.gate;
+    wrap.appendChild(el('div', { class: 'eval-section-title', text: 'Retrieval (answerable cases: ' + rt.answerableCases + ')' }));
+    const k1 = el('div', { class: 'kpis' });
+    k1.appendChild(kpi('Pass rate', fmtRate(m.counts.passRate), `${m.counts.passed} pass · ${m.counts.failed} fail · ${m.counts.deferred} deferred · ${m.counts.errors} errors`));
+    Object.entries(rt.recallAtK).forEach(([k, v]) => k1.appendChild(kpi(`Recall@${k}`, fmtRate(v), 'evidence groups in the top ' + k)));
+    k1.appendChild(kpi('MRR', num(rt.mrr), `mean first relevant rank ${num(rt.meanFirstRelevantRank, 2)}`));
+    k1.appendChild(kpi('Context recall', fmtRate(rt.contextRecall), 'evidence that reached the prompt'));
+    k1.appendChild(kpi('Retrieval failures', fmtRate(rt.retrievalFailureRate), `${rt.retrievalFailures} of ${rt.answerableCases} cases`));
+    k1.appendChild(kpi('Relevance gate', `${g.abstainCorrect}/${g.abstainCases}`, `unanswerable declined before the LLM · ${g.deferredToLlm} left to the LLM · ${g.answerableBlocked} answerable blocked`));
+    wrap.appendChild(k1);
+    if (m.answers) {
+      const a = m.answers;
+      wrap.appendChild(el('div', { class: 'eval-section-title', text: 'Answers (lexical checks — see README for their limits)' }));
+      const k2 = el('div', { class: 'kpis' });
+      k2.appendChild(kpi('Fact score', num(a.factScore), `all facts present in ${fmtRate(a.factPassRate)} of answerable cases`));
+      k2.appendChild(kpi('Numeric groundedness', fmtRate(a.groundednessRate), `${a.groundedResponses} answered responses with every number in the evidence`));
+      k2.appendChild(kpi('Abstention accuracy', fmtRate(a.abstentionAccuracy), 'answer/decline decision correct'));
+      k2.appendChild(kpi('Unsupported answers', fmtRate(a.unsupportedAnswerRate), `${a.unsupportedAnswers} of ${a.abstainCases} should-abstain cases answered`));
+      k2.appendChild(kpi('False abstentions', fmtRate(a.falseAbstentionRate), `${a.falseAbstentions} answerable cases declined`));
+      k2.appendChild(kpi('Expected source cited', fmtRate(a.citationRate), 'of answered answerable cases'));
+      wrap.appendChild(k2);
+    }
+    if (m.verification) {
+      const v = m.verification;
+      wrap.appendChild(el('div', { class: 'eval-section-title', text: 'Claim verification (lexical-structural check, not semantic — see README)' }));
+      const kv4 = el('div', { class: 'kpis' });
+      kv4.appendChild(kpi('Supported claims', fmtRate(v.supportedClaimRate), `${fmtInt(v.claims)} claims in ${fmtInt(v.verifiedAnswers)} verified answers`));
+      kv4.appendChild(kpi('Fully verified answers', fmtRate(v.fullyVerifiedRate), `${v.fullyVerifiedAnswers} answers · ${v.qualifiedAnswers} qualified · ${v.withheldAnswers} withheld`));
+      kv4.appendChild(kpi('Unfaithful answers flagged', v.errorDetectionRate === null ? '–' : fmtRate(v.errorDetectionRate), `${v.unfaithfulAnswersFlagged} of ${v.unfaithfulAnswers} answers stating what the evidence does not`));
+      kv4.appendChild(kpi('Missed by the verifier', fmtInt(v.missedErrors), 'unfaithful answers reported fully verified', v.missedErrors > 0 ? 'bad' : null));
+      kv4.appendChild(kpi('False contradictions', fmtInt(v.falseContradictions), `correct answers reported as conflicting · ${v.flaggedCorrectAnswers} correct answers qualified`, v.falseContradictions > 0 ? 'bad' : null));
+      kv4.appendChild(kpi('Off-topic but faithful', fmtInt(v.answeredUnanswerableVerified), `of ${v.answeredUnanswerable} unanswerable questions answered: true quotes a faithfulness check cannot flag`));
+      kv4.appendChild(kpi('Verifier errors', fmtInt(v.verifierErrors), 'answers the check failed on'));
+      wrap.appendChild(kv4);
+    }
+    const op = m.operational;
+    wrap.appendChild(el('div', { class: 'eval-section-title', text: 'Operational' }));
+    const k3 = el('div', { class: 'kpis' });
+    k3.appendChild(kpi('Latency p50 / p95', `${op.latencyP50Ms === null ? '–' : fmtInt(op.latencyP50Ms)} / ${op.latencyP95Ms === null ? '–' : fmtInt(op.latencyP95Ms)} ms`, `max ${op.latencyMaxMs === null ? '–' : fmtInt(op.latencyMaxMs)} ms · ${r.mode === 'RETRIEVAL' ? 'retrieval only' : 'per case'}`));
+    k3.appendChild(kpi('LLM calls', fmtInt(op.llmCalls), `${fmtInt(op.totalTokens)} tokens · ${num(op.avgTokensPerCase, 0)} per case`));
+    k3.appendChild(kpi(`Cost (${currency()})`, fmtCostNum(op.totalCost), `${fmtCostNum(op.avgCostPerCase || 0)} per case`));
+    const stages = Object.entries(m.failuresByStage).map(([k, v]) => `${k.toLowerCase()} ${v}`).join(' · ') || 'none';
+    k3.appendChild(kpi('Failures by stage', stages === 'none' ? '0' : String(Object.values(m.failuresByStage).reduce((x, y) => x + y, 0)), stages));
+    wrap.appendChild(k3);
+
+    const catCard = el('div', { class: 'card' }, [el('h3', { text: 'By category' })]);
+    catCard.appendChild(el('div', { class: 'table-scroll' }, table(['Category', 'Cases', 'Pass', 'Fail', 'Deferred', 'Pass rate'],
+      Object.entries(m.byCategory).map(([k, v]) => [k, fmtInt(v.total), fmtInt(v.passed), fmtInt(v.failed), fmtInt(v.deferred), fmtRate(v.passRate)]),
+      { right: [1, 2, 3, 4, 5] })));
+    wrap.appendChild(catCard);
+
+    const caseCard = el('div', { class: 'card' });
+    const filter = el('input', { type: 'checkbox', id: 'eval-only-failures' });
+    filter.checked = evalState.onlyFailures;
+    filter.addEventListener('change', () => { evalState.onlyFailures = filter.checked; renderEvalDetail(d); });
+    caseCard.appendChild(el('div', { class: 'card-head' }, [el('h3', { text: 'Cases' }),
+      el('label', { class: 'eval-filter', for: 'eval-only-failures' }, [filter, 'Only cases that did not pass'])]));
+    const shown = d.results.filter(c => !evalState.onlyFailures || c.outcome !== 'PASS');
+    caseCard.appendChild(el('div', { class: 'table-scroll' }, table(
+      ['Case', 'Category', 'Split', 'Expected', 'Outcome', 'Stage', 'Reasons', 'Question', 'First rel. rank', 'Context recall', 'Top retrieved', 'Answer', 'Claims'],
+      shown.map(c => [el('span', { class: 'mono', text: c.caseId }), c.category.toLowerCase().replace(/_/g, ' '), c.split === 'HELD_OUT' ? 'held-out' : 'calibration',
+        c.behavior.toLowerCase(), badge(c.outcome, OUTCOME_BADGE[c.outcome]), c.failureStage === 'NONE' ? '–' : c.failureStage.toLowerCase(),
+        c.reasons.join(', ') || '–', c.turns.join(' → '), c.firstRelevantRank === null ? '–' : String(c.firstRelevantRank),
+        c.contextRecall === null ? '–' : fmtRate(c.contextRecall),
+        (c.retrieval || []).slice(0, 3).map(x => `${x.rank}. ${x.section}${x.relevant ? ' ✓' : ''}${x.selected ? '' : ' (filtered)'}`).join('; ') || '–',
+        c.answer || (r.mode === 'RETRIEVAL' ? 'not generated' : '–'), caseClaims(c)]),
+      { right: [8, 9], wrap: [6, 7, 10, 11, 12], empty: 'Every case passed.' })));
+    wrap.appendChild(caseCard);
+  }
+
+  /** Per-case claim summary: the verdict, then every statement that was not fully supported. */
+  function caseClaims(c) {
+    const v = c.verification;
+    if (!v) return '–';
+    const parts = [verificationBadge(v) || badge(v.status === 'NOT_APPLICABLE' ? 'No claims' : v.status, 'neutral')];
+    (v.claims || []).filter(x => x.outcome !== 'SUPPORTED').forEach(x => {
+      const [label] = OUTCOME_LABEL[x.outcome] || [x.outcome];
+      parts.push(el('div', { class: 'claim-line', text: `${label}: ${x.text}${x.explanation ? ' — ' + x.explanation : ''}` }));
+    });
+    return el('div', null, parts);
+  }
+
+  async function compareEvaluations() {
+    const baseline = $('eval-baseline').value, candidate = $('eval-candidate').value;
+    if (!baseline || !candidate) { toast('Run at least two evaluations to compare', true); return; }
+    let c;
+    try {
+      c = await api(`/api/evaluations/compare?baseline=${encodeURIComponent(baseline)}&candidate=${encodeURIComponent(candidate)}`);
+    } catch (e) { toast(e.message, true); return; }
+    const box = clear($('eval-comparison'));
+    const card = el('div', { class: 'card' });
+    const verdictCls = c.verdict === 'PASS' ? 'ok' : c.verdict === 'REGRESSION' ? 'bad' : 'warn';
+    card.appendChild(el('div', { class: 'card-head' }, [el('h3', { text: 'Comparison' }),
+      el('span', null, [badge(c.verdict, verdictCls), c.regressedGroups.length ? ' ' + c.regressedGroups.join(', ').toLowerCase() : ''])]));
+    card.appendChild(el('p', { class: 'card-sub', text: `${runName(c.baseline)} → ${runName(c.candidate)} · ${c.commonCases} common cases` }));
+    if (c.warnings.length) card.appendChild(el('ul', { class: 'eval-warnings' }, c.warnings.map(w => el('li', { text: w }))));
+    const SCORES = ['mrr', 'factScore'];   // 0-1 scores, not percentages of cases
+    const fmtV = (v, unit, metric) => v === null || v === undefined ? '–' : SCORES.includes(metric) ? num(v) : unit === 'rate' ? fmtRate(v) : fmtDec(v, 4);
+    card.appendChild(el('div', { class: 'table-scroll' }, table(['Group', 'Metric', 'Baseline', 'Candidate', 'Change', 'Allowed worsening', 'Result'],
+      c.metrics.map(x => [x.group.toLowerCase(), x.metric, fmtV(x.baseline, x.unit, x.metric), fmtV(x.candidate, x.unit, x.metric),
+        x.delta === null ? '–' : SCORES.includes(x.metric) ? (x.delta > 0 ? '+' : '') + num(x.delta) : (x.unit === 'rate' ? (x.delta > 0 ? '+' : '') + fmtDec(x.delta * 100, 1) + ' pts' : (x.delta > 0 ? '+' : '') + fmtDec(x.delta, 1) + '%'),
+        SCORES.includes(x.metric) ? num(x.tolerance) : x.unit === 'rate' ? fmtDec(x.tolerance * 100, 1) + ' pts' : fmtDec(x.tolerance, 0) + '%',
+        x.regression ? badge('regression', 'bad') : badge('ok', 'ok')]),
+      { right: [2, 3, 4, 5] })));
+    if (c.configChanges.length) {
+      card.appendChild(el('h3', { text: 'Configuration changes' }));
+      card.appendChild(table(['Setting', 'Baseline', 'Candidate'], c.configChanges.map(x => [x.key, String(x.baseline), String(x.candidate)])));
+    }
+    const changes = c.caseRegressions.map(x => [el('span', { class: 'mono', text: x.caseId }), x.category, badge('regressed', 'bad'), `${x.baselineOutcome} → ${x.candidateOutcome}`, x.candidateReasons || '–'])
+      .concat(c.caseImprovements.map(x => [el('span', { class: 'mono', text: x.caseId }), x.category, badge('improved', 'ok'), `${x.baselineOutcome} → ${x.candidateOutcome}`, '–']));
+    card.appendChild(el('h3', { text: 'Case changes' }));
+    card.appendChild(table(['Case', 'Category', 'Change', 'Outcome', 'Candidate reasons'], changes, { wrap: [4], empty: 'No case changed outcome.' }));
+    box.appendChild(card);
+  }
+
   // ---------- composer ----------
   function autoGrow() {
     const t = $('message-input');
@@ -819,18 +1227,23 @@
       if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); sendMessage(); }
     });
     document.querySelectorAll('.seg').forEach(b => b.addEventListener('click', () => {
-      state.usageScope = b.dataset.scope;
-      document.querySelectorAll('.seg').forEach(x => x.classList.toggle('active', x === b));
+      setUsageScope(b.dataset.scope);
       loadUsage();
     }));
     $('refresh-usage').addEventListener('click', loadUsage);
     $('search-form').addEventListener('submit', runSearch);
     $('reindex').addEventListener('click', reindex);
     $('run-experiment').addEventListener('click', runExperiment);
+    $('eval-start').addEventListener('click', startEvaluation);
+    $('eval-refresh').addEventListener('click', loadEvaluation);
+    $('eval-compare').addEventListener('click', compareEvaluations);
+
+    $('auth-form').addEventListener('submit', submitAuth);
+    $('auth-switch').addEventListener('click', () => setAuthMode(state.authMode === 'login' ? 'signup' : 'login'));
+    $('logout').addEventListener('click', logout);
 
     renderMessages();
-    loadConfig().then(loadBudget);
-    loadConversations();
+    loadConfig().then(restoreSession);
   }
 
   document.addEventListener('DOMContentLoaded', init);

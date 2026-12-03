@@ -60,6 +60,20 @@
             <scope>runtime</scope>
         </dependency>
 
+        <!-- WebClient for non-blocking calls to the LLM provider. spring-webflux only (plus reactor-core), not the
+             webflux starter: it runs over the JDK HttpClient, so no Netty and no second web server. The application
+             stays a Spring MVC (servlet) application. Version managed by Spring Boot. -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-webflux</artifactId>
+        </dependency>
+
+        <!-- BCrypt password hashing only (no Spring Security filter chain); version managed by Spring Boot. -->
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-crypto</artifactId>
+        </dependency>
+
         <!-- In-process sentence-embedding model (all-MiniLM-L6-v2, ONNX) -->
         <dependency>
             <groupId>dev.langchain4j</groupId>

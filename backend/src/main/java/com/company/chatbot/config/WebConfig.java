@@ -15,10 +15,14 @@ public class WebConfig implements WebMvcConfigurer {
 
     @Override
     public void addCorsMappings(CorsRegistry registry) {
+        // The session cookie is sent cross-origin (UI served from another port of the same site) only to the
+        // explicitly listed origins; a wildcard entry never gets credentials.
+        boolean credentials = !appProperties.getCorsAllowedOrigins().contains("*");
         registry.addMapping("/api/**")
                 .allowedOrigins(appProperties.getCorsAllowedOrigins().toArray(String[]::new))
+                .allowCredentials(credentials)
                 .allowedMethods("GET", "POST", "DELETE", "OPTIONS")
-                .allowedHeaders("Content-Type", "X-User-Id", "X-Admin-Token")
+                .allowedHeaders("Content-Type", "X-Admin-Token")
                 .exposedHeaders("X-RateLimit-Limit", "X-RateLimit-Remaining", "Retry-After")
                 .maxAge(3600);
     }

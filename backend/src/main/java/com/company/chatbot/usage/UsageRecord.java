@@ -54,6 +54,12 @@ public class UsageRecord {
     private int estimatedInputTokens;
     /** Part of outputTokens spent on hidden reasoning (reported by reasoning models), null if not reported. */
     private Integer reasoningTokens;
+    /** Claim verification of the answer (null when not verified): status and claim counts. */
+    @Column(length = 30)
+    private String verificationStatus;
+    private Integer claimsTotal;
+    private Integer claimsSupported;
+    private Integer claimsFlagged;
 
     private int chunksRetrieved;
     private int chunksUsed;
@@ -108,6 +114,14 @@ public class UsageRecord {
     public void setEstimatedInputTokens(int v) { this.estimatedInputTokens = v; }
     public Integer getReasoningTokens() { return reasoningTokens; }
     public void setReasoningTokens(Integer v) { this.reasoningTokens = v; }
+    public String getVerificationStatus() { return verificationStatus; }
+    public void setVerificationStatus(String v) { this.verificationStatus = v; }
+    public Integer getClaimsTotal() { return claimsTotal; }
+    public void setClaimsTotal(Integer v) { this.claimsTotal = v; }
+    public Integer getClaimsSupported() { return claimsSupported; }
+    public void setClaimsSupported(Integer v) { this.claimsSupported = v; }
+    public Integer getClaimsFlagged() { return claimsFlagged; }
+    public void setClaimsFlagged(Integer v) { this.claimsFlagged = v; }
     public int getChunksRetrieved() { return chunksRetrieved; }
     public void setChunksRetrieved(int v) { this.chunksRetrieved = v; }
     public int getChunksUsed() { return chunksUsed; }

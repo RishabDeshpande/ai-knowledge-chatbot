@@ -3,6 +3,12 @@ server:
   error:
     include-message: never
     include-stacktrace: never
+  tomcat:
+    # Request threads are not held while the LLM generates (POST /api/chat completes asynchronously), so a small,
+    # bounded pool is enough; it caps thread creation (memory) on the 1 GB container.
+    threads:
+      max: ${SERVER_MAX_THREADS:50}
+      min-spare: 4
 
 spring:
   application:
@@ -36,6 +42,11 @@ spring:
   jackson:
     serialization:
       write-dates-as-timestamps: false
+  mvc:
+    async:
+      # Upper bound for one asynchronous chat request: queue wait (ai.concurrency.queue-timeout-seconds, 20 s)
+      # + provider timeout (60 s) + one short 429 retry (≤ 5 s) + margin. After it the client gets 503.
+      request-timeout: ${CHAT_REQUEST_TIMEOUT:100s}
 
 ai:
   provider: ${AI_PROVIDER:groq}            # groq | local
@@ -57,6 +68,19 @@ ai:
     relative-cutoff: 0.20
     dedup-similarity: 0.92
     dedup-jaccard: 0.80
+    # Retrieve each part of a compound question ("X, and can I Y?") separately; same chunk cap (see README).
+    decompose-compound-questions: ${AI_DECOMPOSE_QUERIES:true}
+    # A follow-up naming its own subject keeps a chunk found only via the conversation context only if the
+    # follow-up alone scores at least this against it (context may disambiguate, never supply the evidence).
+    follow-up-min-own-similarity: 0.30
+
+  # Claim-level evidence verification of generated answers (deterministic, local: no LLM call, no token cost).
+  # OFF | ANNOTATE (report only) | QUALIFY (append a note for unsupported/contradicted statements; withhold an
+  # answer only when every claim contradicts the retrieved evidence).
+  verification:
+    policy: ${AI_VERIFICATION_POLICY:QUALIFY}
+    max-claims: 25
+    max-answer-chars: 6000
 
   chunking:
     max-chunk-tokens: 120
@@ -66,10 +90,20 @@ ai:
     recent-exchanges: 5
     summary-max-tokens: 300
 
+  # LLM calls are non-blocking (WebClient). At most max-concurrent-calls in flight, at most max-queued-calls
+  # waiting (each ≤ queue-timeout-seconds); beyond that POST /api/chat answers 503 LLM_OVERLOADED at once.
+  concurrency:
+    max-concurrent-calls: ${LLM_MAX_CONCURRENT_CALLS:8}
+    max-queued-calls: ${LLM_MAX_QUEUED_CALLS:32}
+    queue-timeout-seconds: ${LLM_QUEUE_TIMEOUT_SECONDS:20}
+    completion-threads: 4
+
   groq:
     api-key: ${GROQ_API_KEY:}
     base-url: ${GROQ_BASE_URL:https://api.groq.com/openai/v1}
     timeout-seconds: ${GROQ_TIMEOUT_SECONDS:60}
+    connect-timeout-seconds: ${GROQ_CONNECT_TIMEOUT_SECONDS:10}
+    http-threads: 2
     token-limit-param: max_completion_tokens
     # gpt-oss models reason before answering; reasoning tokens count as (billed) output tokens.
     reasoning-effort: ${GROQ_REASONING_EFFORT:low}
@@ -100,12 +134,27 @@ ai:
     top-k: 15
     max-output-tokens: 1000
 
+# In-memory Bucket4j limits (reset on restart; per instance). 0 disables a limit.
 rate-limit:
   enabled: true
-  requests-per-minute: ${RATE_LIMIT_RPM:10}
+  requests-per-minute: ${RATE_LIMIT_RPM:10}                 # chat, per signed-in user
+  ip-requests-per-minute: ${RATE_LIMIT_IP_RPM:20}           # chat, per client IP (all accounts together)
+  global-requests-per-minute: ${RATE_LIMIT_GLOBAL_RPM:30}   # chat, whole application
+  auth-ip-requests-per-minute: ${RATE_LIMIT_AUTH_IP_RPM:10} # login + signup, per client IP
+  login-attempts-per-email: ${RATE_LIMIT_LOGIN_PER_EMAIL:10}
+  login-window-minutes: 15
+  max-tracked-keys: 10000
 
 app:
   admin-token: ${ADMIN_TOKEN:}
+  auth:
+    signup-enabled: ${AUTH_SIGNUP_ENABLED:true}
+    session-ttl: ${AUTH_SESSION_TTL:7d}
+    max-sessions-per-user: 10
+    bcrypt-strength: 10
+    min-password-length: 8
+    # Secure attribute on the session cookie: always when true, else only for HTTPS requests (local http works)
+    cookie-secure: ${AUTH_COOKIE_SECURE:false}
   backup:
     # POST /api/admin/backup: consistent gzip SQL dump; refused unless ADMIN_TOKEN is set (contains user conversations).
     enabled: ${BACKUP_ENABLED:true}
@@ -121,6 +170,18 @@ app:
       - "^Purpose: Fictional policy"
       - "^Important: This document is fictional"
     validation-questions: classpath:validation/RAG_Validation_Questions.txt
+  evaluation:
+    # Continuous RAG evaluation (/api/evaluations). Runs only when an admin starts one; never at startup.
+    dataset: ${EVAL_DATASET:classpath:evaluation/rag-eval-dataset.json}
+    recall-k: [1, 3, 5]
+    max-cases-per-run: 200
+    live:
+      # FULL runs against a paid provider (Groq). Off unless explicitly enabled; also needs ADMIN_TOKEN and allowLive=true.
+      enabled: ${EVAL_LIVE_ENABLED:false}
+      max-cases: ${EVAL_LIVE_MAX_CASES:20}
+      max-llm-calls: ${EVAL_LIVE_MAX_LLM_CALLS:30}
+      max-cost: ${EVAL_LIVE_MAX_COST:0.05}
+    # Regression tolerances are documented in EvaluationProperties and the README (defaults apply when omitted).
 
 logging:
   level:

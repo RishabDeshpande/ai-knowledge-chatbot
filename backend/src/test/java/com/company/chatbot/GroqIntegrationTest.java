@@ -1,6 +1,12 @@
 package com.company.chatbot;
 
+import com.company.chatbot.auth.AuthProperties;
+import com.company.chatbot.auth.AuthService;
 import com.company.chatbot.usage.RequestStatus;
+import jakarta.servlet.http.Cookie;
+import java.util.HashMap;
+import java.util.Map;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import com.company.chatbot.usage.UsageRecord;
 import com.company.chatbot.usage.UsageRecordRepository;
 import com.company.chatbot.usage.UsageSource;
@@ -30,6 +36,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
@@ -125,13 +132,22 @@ class GroqIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired UsageRecordRepository usage;
 
+    @Autowired AuthService auth;
+    @Autowired AuthProperties authProperties;
+    private final Map<String, String> tokens = new HashMap<>();
+
+    /** Asks as a signed-in account; waits for the asynchronous chat response. */
     private MvcResult ask(String user, String question) throws Exception {
-        return mvc.perform(post("/api/chat").header("X-User-Id", user).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"message\":\"" + question + "\"}")).andReturn();
+        MvcResult r = mvc.perform(post("/api/chat").cookie(new Cookie(authProperties.getCookieName(), tokens.get(user)))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"message\":\"" + question + "\"}")).andReturn();
+        return r.getRequest().isAsyncStarted() ? mvc.perform(asyncDispatch(r)).andReturn() : r;
     }
 
-    private static String user() {
-        return "groq-" + UUID.randomUUID().toString().substring(0, 8);
+    /** A new account; returns its id (the owner key of its usage records). */
+    private String user() {
+        AuthService.Session s = auth.signup("groq-" + UUID.randomUUID() + "@example.test", "correct-horse-battery");
+        tokens.put(s.user().getId(), s.token());
+        return s.user().getId();
     }
 
     @Test
