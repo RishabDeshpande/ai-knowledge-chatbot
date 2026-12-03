@@ -11,17 +11,12 @@ this repository. The supplied knowledge-base documents and validation questions 
 **Live demo:** **https://ai-knowledge-chatbot-demo.up.railway.app** (alternate: https://wonderful-youthfulness-production-64b030de.up.railway.app). Deployed on Railway as one Docker service with a persistent volume, using Groq
 `openai/gpt-oss-120b`. See [Deployment](#deployment-railway).
 
-> **Release status (2 Dec 2026).** The live demo runs the **Phase 0** release (commit `028644b`: Flyway baseline,
-> online backups, start-up re-index fix). The **Phase 1** work (RAG evaluation), the **Phase 2** work (compound-question
-> decomposition, claim-level verification) and the **usage-privacy fix** ([Security](#security)) are in this
-> repository but have **not been deployed**. Everything this README says about those features was measured locally.
-> Until the next deploy, the live site's `GET /api/usage` and `/api/usage/records` still default to all users.
->
-> **Pre-release work (3 Dec 2026, local, not committed or deployed):** e-mail/password **accounts** replace the
-> self-declared `X-User-Id` ([Accounts and identity](#accounts-and-identity)); **three rate-limit layers** (per user,
-> per IP, global) ([Rate limiting](#rate-limiting)); **asynchronous LLM calls** with bounded concurrency and an
-> overload response ([Asynchronous LLM processing](#asynchronous-llm-processing)); **context-aware multi-turn
-> retrieval** ([Multi-turn retrieval](#multi-turn-retrieval)); migration `V4__user_accounts.sql`.
+> **Release status (3 Dec 2026).** The live demo runs everything in this README: the pre-release work (accounts,
+> three rate-limit layers, asynchronous LLM calls, multi-turn retrieval, migration `V4__user_accounts.sql`) together
+> with Phase 1 (RAG evaluation), Phase 2 (compound-question decomposition, claim verification) and the usage-privacy
+> fix. Commit `c6c9711` was deployed on 3 Dec 2026 (deployment `95bb1edb`), followed by the per-IP fix `33fd3f5`
+> (deployment `f73920e9`, live). Later commits change only this README. See
+> [Release verification](#release-verification-3-dec-2026-deployments-95bb1edb-and-f73920e9).
 
 ---
 
@@ -161,7 +156,7 @@ token usage + cost calculator → answer + sources → usage metrics.
 | Concern | Choice | Why |
 |---|---|---|
 | Language / framework | Java 17 (runs on 17+), Spring Boot 3.5.16, Spring MVC REST | Required stack |
-| LLM | **Groq** (OpenAI-compatible Chat Completions API, `https://api.groq.com/openai/v1`), model `openai/gpt-oss-120b`, via Spring `RestClient` | "OpenAI or an approved equivalent"; fast, cheap inference ([model choice](#groq-model-and-pricing)) |
+| LLM | **Groq** (OpenAI-compatible Chat Completions API, `https://api.groq.com/openai/v1`), model `openai/gpt-oss-120b`, via Spring `WebClient` on the JDK `HttpClient` (non-blocking) | "OpenAI or an approved equivalent"; fast, cheap inference ([model choice](#groq-model-and-pricing)) |
 | Offline provider | `local` extractive answerer | Lets you demo and test without an API key; chosen explicitly, never as a silent fallback |
 | Embeddings | all-MiniLM-L6-v2 (384-d) in-process via LangChain4j + ONNX Runtime | Real semantic embeddings with no key, no network and no token cost |
 | Vector store | Embeddings persisted in H2 (`knowledge_chunk`) + exact in-memory cosine index | Exact search is fastest and most accurate at this size; `VectorStore` is the single class to swap for pgvector/Chroma |
@@ -183,14 +178,15 @@ ai-chatbot/
 │   ├── pom.xml, mvnw, mvnw.cmd, .mvn/
 │   └── src/
 │       ├── main/java/com/company/chatbot/
+│       │   ├── auth/          AuthController, AuthService, AuthFilter, accounts and sessions (BCrypt, cookie)
 │       │   ├── chat/          ChatController, ChatService (orchestration), PromptBuilder, AnswerParser, DTOs
 │       │   ├── rag/           DocumentLoader, TextCleaner, DocumentChunker, MiniLmEmbeddingService,
 │       │   │                  VectorStore, KnowledgeBaseService, QueryProcessor, RetrievalService, KB controller
-│       │   ├── llm/           LlmClient, GroqChatClient, LocalExtractiveClient, provider selection
+│       │   ├── llm/           LlmClient, GroqChatClient, LocalExtractiveClient, LlmDispatcher, provider selection
 │       │   ├── memory/        ConversationMemoryService (window + summary + history budget)
 │       │   ├── token/         TokenCounter (jtokkit), CostCalculator
 │       │   ├── budget/        BudgetService (daily tokens / cost per user)
-│       │   ├── ratelimit/     RateLimitService (Bucket4j), RateLimitFilter (HTTP 429)
+│       │   ├── ratelimit/     KeyedRateLimiter + RateLimitService (Bucket4j), RateLimitFilter (HTTP 429)
 │       │   ├── usage/         UsageRecord entity, UsageService (analytics), UsageController
 │       │   ├── conversation/  Conversation & ChatMessage entities, service, controller
 │       │   ├── experiment/    ValidationSet, OptimizationExperimentService, controller
@@ -201,11 +197,11 @@ ai-chatbot/
 │       │   └── web/           error handling, client identity, admin guard, config endpoint
 │       ├── main/resources/
 │       │   ├── application.yml                 # all settings (configuration example)
-│       │   ├── db/migration/                   # Flyway migrations (V1 baseline, V2 evaluation tables, V3 claim verification)
+│       │   ├── db/migration/                   # Flyway migrations (V1 baseline, V2 evaluation tables, V3 claim verification, V4 user accounts)
 │       │   ├── evaluation/                     # rag-eval-dataset.json (versioned evaluation set)
 │       │   ├── knowledge-base/*.txt            # the 7 policy documents that are indexed
 │       │   └── validation/                     # RAG_Validation_Questions.txt + answer key
-│       └── test/java/...                       # 139 JUnit tests
+│       └── test/java/...                       # 230 JUnit tests (38 classes)
 ├── frontend/                                # web UI (index.html, styles.css, app.js, config.js)
 ├── deploy/docker-entrypoint.sh              # container start script (PORT, volume permissions, non-root)
 ├── Dockerfile                               # production image (build: Maven/JDK 17; run: JRE 17 on Ubuntu)
@@ -629,7 +625,7 @@ Blocked, rate-limited and failed requests are recorded too (with zero tokens).
   (`droppedForTokenBudget`).
 * `max-history-tokens` (1200): see memory.
 * `max-context-chunks` (5): see retrieval.
-* `max-output-tokens` (500): sent as `max_tokens`, and lowered further if the remaining daily budget is smaller.
+* `max-output-tokens` (500): sent to Groq as `max_completion_tokens`, and lowered further if the remaining daily budget is smaller.
 
 ---
 
@@ -813,8 +809,8 @@ Groq quota sustain, the 32-slot queue absorbs a 30-request burst, and the measur
   list every user's id, conversation ids and conversation titles, and then send that user id as `X-User-Id` to open
   their conversations. Now `scope=all` needs a configured `ADMIN_TOKEN` and a valid `X-Admin-Token`, and no
   open endpoint discloses another user's id. The UI defaults to *Only me*; *All users (admin)* sends the admin
-  token. Regression tests: `UsagePrivacyTest`. The fix is local and not yet deployed (see the release status at the
-  top).
+  token. Regression tests: `UsagePrivacyTest`. Deployed on 3 Dec 2026 and verified in production (usage without a
+  session → 401, `scope=all` → 403 without and 200 with the admin token).
 * Prompt-injection defence: rules live in the system message, while documents and questions are fenced, declared
   untrusted and sanitized. Unsupported questions never reach the model, and cited sources are validated.
 * Logging: prompts, answers and keys are not logged. Provider errors are logged by status code only.
@@ -845,14 +841,14 @@ Two sets of results follow. They come from different code and different provider
 
 | | Groq run (historical) | Offline run (current) |
 |---|---|---|
-| Code measured | the pipeline before Phase 1/2, i.e. the one deployed in production (Phase 0) | the current local code, with Phase 1/2 and the usage-privacy fix (not deployed) |
+| Code measured | the pipeline before Phase 1/2 (the Phase 0 release) | the current code (Phase 1/2, the pre-release work and the per-IP fix; deployed) |
 | Provider | real Groq `openai/gpt-oss-120b`, provider-reported usage | offline extractive answerer, locally counted tokens |
-| Status | historical evidence; **not re-run** on the Phase 1/2 code | re-measured 2 Dec 2026 |
+| Status | historical evidence; **not re-run** on the current code | re-measured 2 Dec 2026; reproduced exactly by the test suite on the final code (3 Dec 2026) |
 
 ### Real Groq run: `openai/gpt-oss-120b` (historical, Phase 0 pipeline)
 
-> **Historical Phase 0 evidence.** This run used the retrieval and prompt pipeline that production runs today
-> (Phase 0). It has **not** been repeated with the Phase 1/2 code: compound-question decomposition and claim
+> **Historical Phase 0 evidence.** This run used the retrieval and prompt pipeline of the Phase 0 release, which
+> production ran until 3 Dec 2026. It has **not** been repeated with the current code: compound-question decomposition and claim
 > verification are not reflected in these numbers. Offline, the Phase 1/2 changes left the experiment's context and
 > history tokens unchanged (40.6 and 249.4 per optimized request), which suggests the Groq figures still apply, but
 > that has not been measured. A new live run would need approval, because it costs Groq credits.
@@ -888,7 +884,7 @@ does not shrink much between modes, and Groq's real framing (~63 tokens) differs
 
 ### Offline run (`AI_PROVIDER=local`): current code, not Groq figures
 
-Re-measured on 2 Dec 2026 (current code) through the running application with the offline extractive provider and
+Re-measured on 2 Dec 2026 through the running application with the offline extractive provider and
 example pricing of 0.00015 / 0.0006 USD per 1K input/output tokens. `OptimizationExperimentTest` reproduces the
 token figures exactly; it runs with zero prices, so it does not check the cost row. Input tokens include the
 80-token provider-framing margin (`AI_PROMPT_OVERHEAD_TOKENS`) on every LLM call; an earlier version of this table
@@ -1009,7 +1005,7 @@ Variables set in Railway (service → *Variables*). Secrets are entered there, n
 | Variable | Value |
 |---|---|
 | `GROQ_API_KEY` | *(secret)* |
-| `ADMIN_TOKEN` | *(secret)*: protects `POST /api/experiments/optimization` (40 Groq calls), re-indexing and `POST /api/admin/backup` on the public site; after the next deploy also evaluation runs, the threshold sweep and all-users analytics |
+| `ADMIN_TOKEN` | *(secret)*: protects `POST /api/experiments/optimization` (40 Groq calls), re-indexing, `POST /api/admin/backup`, evaluation runs, the threshold sweep and all-users analytics on the public site |
 | `BACKUP_ENABLED` / `BACKUP_MIN_INTERVAL_SECONDS` | optional: `true` / `30` (defaults) |
 | `AI_PROVIDER` / `GROQ_MODEL` / `GROQ_BASE_URL` | `groq` / `openai/gpt-oss-120b` / `https://api.groq.com/openai/v1` |
 | `GROQ_REASONING_EFFORT` / `GROQ_TIMEOUT_SECONDS` | `low` / `60` |
@@ -1086,7 +1082,7 @@ database; same tables, columns, ENUM values, indexes and constraint names).
   fails the build. (Hibernate's own `validate` does not check ENUM values or indexes.)
 * Rolling back the Phase 0 image over V2/V3 is safe: it ignores the extra `flyway_schema_history` table, tables and
   columns (rehearsed). Over V4 it runs too, but see the security caveat below.
-* **V1 → V3 rehearsal (2 Dec 2026, local, not yet run in production):** the latest production backup (taken after
+* **V1 → V3 rehearsal (2 Dec 2026, local; production was migrated V1 → V4 on 3 Dec 2026):** the latest production backup (taken after
   the Phase 0 deploy, Flyway at V1) was restored into a scratch database and started with the current code. Flyway
   applied V2 and V3, Hibernate validation passed, all 7 documents' embeddings were reused, and the data was unchanged:
   85 usage records / 39,085 tokens / $0.01394153, 26 conversations, 140 messages, 33 embeddings; the new columns are
@@ -1108,7 +1104,7 @@ database; same tables, columns, ENUM values, indexes and constraint names).
    ```
    H2 writes in the background, so take it while there is no traffic, take two copies a few seconds apart and use
    them only if they are identical and their counts match the live `GET /api/usage?scope=all` (with
-   `-H "X-Admin-Token: $ADMIN_TOKEN"` once the usage-privacy fix is deployed).
+   `-H "X-Admin-Token: $ADMIN_TOKEN"`).
 
 Backups contain user conversations: store them **outside the repository** (`*.mv.db` is git-ignored; keep
 `*.sql.gz` out too), restrict access to your own account, and never attach them to issues or chats. A backup counts
@@ -1643,9 +1639,12 @@ clears the cookie and the old session is refused; the UI serves the sign-in scre
 * The local tokenizer (`o200k_base`) is only an estimate for gpt-oss prompts (~5 % low before the overhead margin).
   Billed usage always comes from Groq.
 * **Production (Railway):**
-  * The deployed knowledge-base files have Windows (CRLF) line endings, while Git stores LF. A deployment built
-    from a Git checkout therefore re-embeds all 7 documents once at start-up (a few seconds). Before Phase 0 this
-    case made start-up fail (see `StartupReindexTest`); it is now handled.
+  * Start-up compares the knowledge-base files' raw bytes with the stored hashes, so line endings matter. Git stores
+    LF, and production's embeddings were built from LF files; the 3 Dec 2026 deployments were uploaded from
+    `git -c core.autocrlf=false -c core.eol=lf archive <commit>` and logged "0 re-embedded, 7 reused". A plain
+    `git archive` or checkout on Windows (`core.autocrlf=true`) writes CRLF, and an image built from that re-embeds
+    all 7 documents once at start-up (a few seconds, no data loss). Before Phase 0 this case made start-up fail
+    (see `StartupReindexTest`); it is now handled.
   * One instance only (a volume cannot be shared by replicas), with a few seconds of downtime per deploy.
   * Rate-limit buckets, the LLM queue and the "latest experiment" result are in memory, so they reset on restart
     (requests in flight during a deploy fail). Usage records, conversations, accounts, sessions and embeddings
