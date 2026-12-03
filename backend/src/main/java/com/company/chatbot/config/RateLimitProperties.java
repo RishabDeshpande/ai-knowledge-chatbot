@@ -23,6 +23,11 @@ public class RateLimitProperties {
     private int loginWindowMinutes = 15;
     /** Upper bound on buckets kept per keyed limiter (bounded memory). */
     private int maxTrackedKeys = 10_000;
+    /**
+     * Request header holding the client address set by the platform's edge proxy (production: {@code X-Real-IP} on
+     * Railway). Empty: the connection address is used. Only a single, valid IP literal is accepted.
+     */
+    private String clientIpHeader = "";
 
     public boolean isEnabled() { return enabled; }
     public void setEnabled(boolean enabled) { this.enabled = enabled; }
@@ -40,4 +45,6 @@ public class RateLimitProperties {
     public void setLoginWindowMinutes(int v) { this.loginWindowMinutes = v; }
     public int getMaxTrackedKeys() { return maxTrackedKeys; }
     public void setMaxTrackedKeys(int v) { this.maxTrackedKeys = v; }
+    public String getClientIpHeader() { return clientIpHeader; }
+    public void setClientIpHeader(String v) { this.clientIpHeader = v == null ? "" : v.trim(); }
 }

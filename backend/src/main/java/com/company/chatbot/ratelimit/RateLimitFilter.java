@@ -1,6 +1,7 @@
 package com.company.chatbot.ratelimit;
 
 import com.company.chatbot.auth.CurrentUser;
+import com.company.chatbot.config.RateLimitProperties;
 import com.company.chatbot.usage.UsageService;
 import com.company.chatbot.web.ClientIdentity;
 import jakarta.servlet.FilterChain;
@@ -35,10 +36,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     private final RateLimitService rateLimits;
     private final UsageService usage;
+    private final RateLimitProperties properties;
 
-    public RateLimitFilter(RateLimitService rateLimits, UsageService usage) {
+    public RateLimitFilter(RateLimitService rateLimits, UsageService usage, RateLimitProperties properties) {
         this.rateLimits = rateLimits;
         this.usage = usage;
+        this.properties = properties;
     }
 
     @Override
@@ -50,7 +53,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        String ip = ClientIdentity.clientIp(request);
+        String ip = ClientIdentity.clientIp(request, properties.getClientIpHeader());
         if (AUTH_PATHS.contains(request.getRequestURI())) {
             RateLimitService.Admission a = rateLimits.admitAuth(ip);
             if (a.allowed()) {

@@ -268,6 +268,7 @@ rate-limit:
 | `BUDGET_TIMEZONE` | server zone | What "today" means, e.g. `Asia/Kolkata` |
 | `RATE_LIMIT_RPM` | `10` | Chat requests per minute per signed-in account |
 | `RATE_LIMIT_IP_RPM` | `20` | Chat requests per minute per client IP (all accounts behind it) |
+| `RATE_LIMIT_CLIENT_IP_HEADER` | empty locally, `X-Real-IP` under `prod` | Header with the client address set by the platform edge; only one valid IP literal is accepted, otherwise the connection address is used |
 | `RATE_LIMIT_GLOBAL_RPM` | `30` | Chat requests per minute for the whole application |
 | `RATE_LIMIT_AUTH_IP_RPM` | `10` | Login + sign-up requests per minute per client IP |
 | `RATE_LIMIT_LOGIN_PER_EMAIL` | `10` | Login attempts per e-mail address per 15 minutes |
@@ -680,19 +681,33 @@ A rejected request gets **HTTP 429** with a `Retry-After` header and
 Chat responses carry `X-RateLimit-Limit` / `X-RateLimit-Remaining` (per-user). Rejections of signed-in users are
 recorded as `RATE_LIMITED` usage records with zero tokens.
 
-* **Client IP:** the connection address. In production (`prod` profile) Tomcat's `RemoteIpValve` replaces it with
-  the client address from `X-Forwarded-For`, trusting only internal proxy addresses and taking the right-most
-  untrusted entry, so a spoofed left-most value is ignored (verified on real Tomcat: four requests with a different
-  forged first entry and the same real client were counted together and the 4th was rejected at a 3/min limit).
-  Without the `prod` profile, `X-Forwarded-For` is ignored entirely.
-  **Not verified on Railway:** this relies on Railway's edge proxy connecting from an address Tomcat treats as
-  internal (`10/8`, `172.16/12`, `192.168/16`, `100.64/10`, `169.254/16`, loopback, IPv6 ULA/link-local). If it does
-  not, every client shares the proxy's address and the per-IP limit (20/min) acts as a second global limit. Check
-  after deploying, without spending tokens or writing records: send 21 *unauthenticated* `POST /api/chat` requests
-  from one network (the 21st gets 429 `PER_IP`; the others 401), then one from a different network (a phone
-  hotspot): 401 means addresses are distinguished, 429 `PER_IP` means they are not (then set
-  `server.tomcat.remoteip.internal-proxies` to Railway's proxy range, or raise `RATE_LIMIT_IP_RPM`). The session
-  cookie's `Secure` flag no longer depends on this.
+* **Client IP:** locally, the connection address. In production (`prod` profile,
+  `RATE_LIMIT_CLIENT_IP_HEADER=X-Real-IP` by default) the **`X-Real-IP`** header, which Railway's public HTTP edge sets
+  to the address of the client it received the request from, overwriting any value the caller sent (Railway's
+  documented behaviour). `ClientIdentity` accepts it only when the request
+  carries **exactly one** such header holding **one valid IPv4 or IPv6 literal** (at most 45 characters, no host
+  names, lists, ports, brackets or zone ids; parsed without any DNS lookup). The address is normalised, so
+  `2001:DB8::1` / `2001:db8:0:0:0:0:0:1` and `::ffff:203.0.113.7` / `203.0.113.7` are one client. Anything else
+  (absent, repeated, malformed) falls back to the connection address, so a bad header can only put a request in the
+  shared bucket of its edge connection, never in a fresh one. `X-Forwarded-For` is not read for the limiter, and no
+  proxy-hop count or forwarding chain is parsed.
+  *Why:* after the first deploy, 21 chat requests from one IPv4 address (one `srcIp` in Railway's HTTP log) were all
+  admitted at a 20/min per-IP limit while the global limit triggered on time: the connection address seen by the app
+  is a Railway edge address that varies between requests, and Tomcat's `RemoteIpValve` (still enabled by
+  `forward-headers-strategy: native` in the prod profile, used for the scheme) did not trust it.
+  **Trust boundary:** the header is trustworthy only because every request that reaches the service through its
+  public domain passes Railway's edge, which overwrites it. Requests over Railway **private networking**
+  (`*.railway.internal`) bypass the edge and could send any `X-Real-IP`. Run only trusted services in this project's
+  environment (currently there is only this service), and set `RATE_LIMIT_CLIENT_IP_HEADER=` (empty) if the app is
+  ever exposed in a way where the edge does not set the header.
+  **Post-deploy check** (per-IP limit 20/min, per-user 10/min; needs sign-in, because unauthenticated chat requests
+  get 401 from `AuthFilter` before the rate limiter runs, so they can never produce a 429). Use a question the
+  knowledge base cannot answer (*"What is the CEO's salary?"*): it is answered *not found* without an LLM call and
+  costs no tokens, but it does write a zero-token usage record for the test account. From one network, within one
+  minute: sign up 3 test accounts; send 10 such questions from account 1 and 10 from account 2 (all 200); the first
+  request from account 3 must get 429 `PER_IP` (a 429 `GLOBAL` means other traffic used the 30/min allowance: wait a
+  minute and repeat). Then one request from a second network (a phone hotspot) with a fresh account must get 200.
+  Wait a minute between runs: the limits refill all at once at the end of each period.
 * **Concurrency:** Bucket4j updates are lock-free and exact: 1,280 simultaneous attempts by one user admit exactly
   the user's limit, the rejected ones are refunded to the IP bucket exactly, and a 100/min global bucket admits
   exactly 100 (`ThreeLayerRateLimitTest`). The key bound can be exceeded by at most the number of threads racing
@@ -1500,7 +1515,7 @@ headroom under sustained heavy load is small; see [Limitations](#limitations).
 ```bash
 cd backend && ./mvnw test          # Windows: mvnw.cmd test
 ```
-**192 tests, all passing** (last run 3 Dec 2026, after the pre-release audit and the follow-up guard; 181 before the guard, 173 before the audit, 139 before the pre-release stage, 131 after Phase 2, 95 after
+**230 tests, all passing** (last run 3 Dec 2026, after the X-Real-IP client-address fix; 192 before it, 181 before the follow-up guard, 173 before the audit, 139 before the pre-release stage, 131 after Phase 2, 95 after
 Phase 1, 62 before it). Test requests sign in with real accounts (session cookies); chat requests go through the
 asynchronous dispatch. Integration tests use the real embedding model, vector search and an
 in-memory H2. The LLM is the offline provider, except in `GroqIntegrationTest`, which uses a **local stub** of Groq's
@@ -1513,7 +1528,8 @@ spends credits. Real-API checks were run manually against the live app (see [Gro
 | Known-answer (the 4 success-criteria questions) | `ChatbotKnownAnswerTest` |
 | Unsupported question / hallucination, prompt injection, fabricated sources dropped | `HallucinationControlTest` |
 | Rate limit (429 on the 6th request with test limit 5, separate buckets, recorded) | `RateLimitTest` |
-| Three rate-limit layers, each on its own: per account (a new IP does not reset it), per IP (new accounts do not help), global; 429 body + `Retry-After`; no LLM call when rejected (counting provider); unauthenticated requests do not use the global allowance; refunds; `0` disables a layer; login/sign-up per IP; forged `X-Forwarded-For` ignored; bounded bucket storage and idle eviction; exact counts and refunds under 1,280 concurrent attempts | `ThreeLayerRateLimitTest` |
+| Client address parsing: valid IPv4/IPv6 literals normalised (IPv4-mapped → IPv4), host names, lists, ports, zone ids, brackets, leading zeros, CRLF and over-long values rejected; header used only when configured; `X-Forwarded-For` never read | `ClientIdentityTest` |
+| Three rate-limit layers, each on its own: per account (a new IP does not reset it), per IP (new accounts do not help), global; 429 body + `Retry-After`; no LLM call when rejected (counting provider); unauthenticated requests do not use the global allowance; refunds; `0` disables a layer; login/sign-up per IP; forged `X-Forwarded-For` ignored; with `X-Real-IP` configured: one client through different edge addresses shares a bucket, independent clients and IPv6 are separate, another spelling of the same address is the same client, spoofed `X-Forwarded-For` does not change the key, absent / malformed / list / repeated headers fall back to the connection address without a fresh bucket; bounded bucket storage and idle eviction; exact counts and refunds under 1,280 concurrent attempts | `ThreeLayerRateLimitTest` |
 | Accounts: sign-up (normalised e-mail, secure cookie, only hashes stored), duplicate (any case) 409, input validation, login right/wrong/unknown with identical message, logout invalidates the session, expired and forged sessions, every protected endpoint 401 without a session, `X-User-Id` never trusted, cross-account isolation (conversations, chat, usage, budget), legacy anonymous data kept but not claimable, admin endpoints still need the admin token, cross-site writes refused, login attempts per e-mail limited, sessions per account bounded; `Secure` cookie attribute (local http, HTTPS, forced by `cookie-secure`), cross-site DELETE / `Origin: null` / login CSRF / look-alike origin refused, oversized login names never stored as limiter keys | `AuthenticationTest` |
 | Asynchronous chat: requests do not hold the request thread, ≤ 2 in flight + 2 queued (test config), overload → 503 `LLM_OVERLOADED` without a provider call, slot hand-over, queue timeout, provider error / timeout / 429 / unexpected exception mapping, exactly one provider call and one usage record per request, budget reservation released, no-LLM answers bypass the dispatcher | `AsyncChatLifecycleTest` |
 | Dependent (pronoun) follow-ups: the 8 unsupported audit cases retrieve nothing; *"Who approves it?"*, FU-06 and *"Can I carry them forward?"* keep their evidence | `DependentFollowUpGuardTest` |
@@ -1612,8 +1628,11 @@ clears the cookie and the old session is refused; the UI serves the sign-in scre
   verification are the guards. See [Multi-turn retrieval](#multi-turn-retrieval).
 * **Login lock-out:** the per-e-mail limit lets anyone who knows an address block that account's logins for up to
   15 minutes.
-* **Railway client address:** whether Railway's edge proxy is trusted by Tomcat (so per-IP limits see real client
-  addresses) is unverified; see [Rate limiting](#rate-limiting) for the post-deploy check.
+* **Per-IP limit relies on Railway's `X-Real-IP`:** correct only for traffic through Railway's public edge; requests
+  over Railway private networking could set the header themselves (only trusted services may share the
+  environment). Clients behind one NAT share a bucket, and an IPv6 client can rotate addresses within its prefix to
+  get new buckets (bounded by `max-tracked-keys`, the per-user and the global limits). Not yet re-verified on Railway
+  after this change; see [Rate limiting](#rate-limiting) for the post-deploy check.
 * **Accounts are basic:** no e-mail verification, password reset, account deletion, MFA or admin roles (admin
   access is still the shared `X-Admin-Token`). Anyone can sign up (`AUTH_SIGNUP_ENABLED=false` closes it), so one
   person can create several accounts; the per-IP and global limits bound what that gains, but per-account budgets

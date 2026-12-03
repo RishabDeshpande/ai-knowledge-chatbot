@@ -144,6 +144,8 @@ rate-limit:
   login-attempts-per-email: ${RATE_LIMIT_LOGIN_PER_EMAIL:10}
   login-window-minutes: 15
   max-tracked-keys: 10000
+  # Header with the client address set by the platform edge (prod profile: X-Real-IP). Empty = connection address.
+  client-ip-header: ${RATE_LIMIT_CLIENT_IP_HEADER:}
 
 app:
   admin-token: ${ADMIN_TOKEN:}

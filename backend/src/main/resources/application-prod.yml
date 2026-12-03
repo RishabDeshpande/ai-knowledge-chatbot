@@ -27,6 +27,12 @@ app:
     # edge proxy's address is trusted for X-Forwarded-Proto.
     cookie-secure: ${AUTH_COOKIE_SECURE:true}
 
+rate-limit:
+  # Railway's public edge sets X-Real-IP to the client address. Only a single valid IP literal is accepted; otherwise
+  # the connection address is used. Requests over Railway private networking bypass the edge and could set this
+  # header themselves, so only trusted services may run in this project's environment.
+  client-ip-header: ${RATE_LIMIT_CLIENT_IP_HEADER:X-Real-IP}
+
 logging:
   level:
     root: INFO

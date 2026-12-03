@@ -69,6 +69,7 @@ class ThreeLayerRateLimitTest extends AbstractIntegrationTest {
     @AfterEach
     void restore() {
         limits(5, 100000, 100000, 100000);   // application-test.yml values
+        props.setClientIpHeader("");
     }
 
     private void limits(int user, int ip, int global, int authIp) {
@@ -228,6 +229,57 @@ class ThreeLayerRateLimitTest extends AbstractIntegrationTest {
         }
         assertRejected(perform(post("/api/chat").with(as(newUser())).with(from("10.6.0.1")).header("X-Forwarded-For", "203.0.113.99")
                 .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("message", Q)))).getResponse(), "PER_IP");
+    }
+
+    private MockHttpServletResponse chatVia(String remote, String... headers) throws Exception {
+        var b = post("/api/chat").with(as(newUser())).with(from(remote)).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("message", Q)));
+        for (int i = 0; i < headers.length; i += 2) {
+            b = b.header(headers[i], headers[i + 1]);
+        }
+        return perform(b).getResponse();
+    }
+
+    @Test
+    void behindTheEdgeEachXRealIpIsItsOwnClient() throws Exception {
+        // production: every request arrives from an edge address; X-Real-IP carries the client
+        props.setClientIpHeader("X-Real-IP");
+        limits(1000, 2, 1000, 1000);
+        for (int i = 0; i < 2; i++) {
+            // the same client through different edge hosts still shares one bucket
+            assertThat(chatVia("100.64.7." + i, "X-Real-IP", "203.0.113.10").getStatus()).isEqualTo(200);
+        }
+        assertRejected(chatVia("100.64.7.9", "X-Real-IP", "203.0.113.10"), "PER_IP");
+        // independent clients behind the same edge address are not limited together
+        assertThat(chatVia("100.64.7.0", "X-Real-IP", "203.0.113.11").getStatus()).isEqualTo(200);
+        assertThat(chatVia("100.64.7.0", "X-Real-IP", "2001:db8::11").getStatus()).isEqualTo(200);
+        // another spelling of the same address is the same client
+        assertRejected(chatVia("100.64.7.0", "X-Real-IP", "::ffff:203.0.113.10"), "PER_IP");
+    }
+
+    @Test
+    void spoofedForwardedForDoesNotChangeTheXRealIpKey() throws Exception {
+        props.setClientIpHeader("X-Real-IP");
+        limits(1000, 2, 1000, 1000);
+        for (int i = 0; i < 2; i++) {
+            assertThat(chatVia("100.64.8.1", "X-Real-IP", "203.0.113.20", "X-Forwarded-For", "198.51.100." + i)
+                    .getStatus()).isEqualTo(200);
+        }
+        assertRejected(chatVia("100.64.8.1", "X-Real-IP", "203.0.113.20", "X-Forwarded-For", "198.51.100.99"), "PER_IP");
+    }
+
+    @Test
+    void absentOrMalformedXRealIpFallsBackToTheConnectionAddressAndCannotBypassTheLimit() throws Exception {
+        props.setClientIpHeader("X-Real-IP");
+        limits(1000, 3, 1000, 1000);
+        assertThat(chatVia("100.64.9.1").getStatus()).isEqualTo(200);                                   // absent
+        assertThat(chatVia("100.64.9.1", "X-Real-IP", "not-an-ip").getStatus()).isEqualTo(200);         // garbage
+        assertThat(chatVia("100.64.9.1", "X-Real-IP", "203.0.113.30, 203.0.113.31").getStatus()).isEqualTo(200); // list
+        // a fourth new malformed value is still the same (connection-address) bucket
+        assertRejected(chatVia("100.64.9.1", "X-Real-IP", "evil.example"), "PER_IP");
+        assertRejected(chatVia("100.64.9.1", "X-Real-IP", "203.0.113.30", "X-Real-IP", "203.0.113.31"), "PER_IP"); // repeated
+        // a valid value is a different client
+        assertThat(chatVia("100.64.9.1", "X-Real-IP", "203.0.113.30").getStatus()).isEqualTo(200);
     }
 
     /** Runs 32 threads x 40 attempts of {@code attempt(thread, i)} at once; returns how many were admitted. */
