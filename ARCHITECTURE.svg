@@ -1,0 +1,254 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1700" height="1260" viewBox="0 0 1700 1260" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">AI Knowledge Chatbot: system architecture</title>
+<desc id="d">Browser UI, Spring Boot web layer with authentication and three-layer Bucket4j rate limiting, chat orchestration with budget checks, retrieval, memory, prompt building, asynchronous Groq LLM dispatch, answer parsing, claim verification and cost tracking; start-up knowledge-base ingestion with MiniLM-L6-v2 ONNX embeddings; H2 storage with an in-memory exact cosine-similarity vector index; usage API.</desc>
+<defs>
+<marker id="ms" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#1E3A8A"/></marker>
+<marker id="mss" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#1E3A8A"/></marker>
+<marker id="ma" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7C3AED"/></marker>
+<marker id="mas" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7C3AED"/></marker>
+<marker id="mi" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#15803D"/></marker>
+<marker id="mis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#15803D"/></marker>
+<marker id="md" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#64748B"/></marker>
+<marker id="mds" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#64748B"/></marker>
+<marker id="mr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#DC2626"/></marker>
+<marker id="mrs" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#DC2626"/></marker>
+</defs>
+<rect width="1700" height="1260" fill="#FFFFFF"/>
+<text x="30" y="46" font-size="26" font-weight="700" fill="#0F172A" text-anchor="start">AI Knowledge Chatbot — System Architecture</text>
+<text x="30" y="72" font-size="13.5" font-weight="400" fill="#475569" text-anchor="start">Java 17 · Spring Boot 3.5 · Retrieval-augmented generation over the supplied policy documents · H2-backed vector storage with exact cosine similarity · Groq LLM</text>
+<line x1="30" y1="88" x2="1670" y2="88" stroke="#E2E8F0" stroke-width="1.5"/>
+<rect x="30" y="110" width="200" height="690" rx="14" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.5"/>
+<text x="48" y="138" font-size="15" font-weight="700" fill="#334155" text-anchor="start">Browser UI</text>
+<text x="48" y="156" font-size="11.5" font-weight="400" fill="#334155" text-anchor="start">frontend/</text>
+<rect x="45" y="175" width="170" height="72" rx="8" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.4"/>
+<text x="57" y="199.75" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">HTML · CSS · JavaScript</text>
+<text x="57" y="215.25" font-size="11" font-weight="400" fill="#475569" text-anchor="start">static files served</text>
+<text x="57" y="230.75" font-size="11" font-weight="400" fill="#475569" text-anchor="start">by Spring Boot</text>
+<rect x="45" y="263" width="170" height="72" rx="8" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.4"/>
+<text x="57" y="295.5" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">Sign-in / sign-up</text>
+<text x="57" y="311.0" font-size="11" font-weight="400" fill="#475569" text-anchor="start">e-mail + password</text>
+<rect x="45" y="351" width="170" height="72" rx="8" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.4"/>
+<text x="57" y="375.75" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">Chat interface</text>
+<text x="57" y="391.25" font-size="11" font-weight="400" fill="#475569" text-anchor="start">new · history · clear</text>
+<text x="57" y="406.75" font-size="11" font-weight="400" fill="#475569" text-anchor="start">· delete conversations</text>
+<rect x="45" y="439" width="170" height="72" rx="8" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.4"/>
+<text x="57" y="463.75" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">Answer panel</text>
+<text x="57" y="479.25" font-size="11" font-weight="400" fill="#475569" text-anchor="start">sources · citations ·</text>
+<text x="57" y="494.75" font-size="11" font-weight="400" fill="#475569" text-anchor="start">tokens · cost</text>
+<rect x="45" y="527" width="170" height="72" rx="8" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.4"/>
+<text x="57" y="551.75" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">Usage analytics</text>
+<text x="57" y="567.25" font-size="11" font-weight="400" fill="#475569" text-anchor="start">own usage; all users</text>
+<text x="57" y="582.75" font-size="11" font-weight="400" fill="#475569" text-anchor="start">with admin token</text>
+<rect x="45" y="615" width="170" height="72" rx="8" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.4"/>
+<text x="57" y="647.5" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">Knowledge base &amp;</text>
+<text x="57" y="663.0" font-size="11" font-weight="400" fill="#475569" text-anchor="start">experiment pages</text>
+<rect x="280" y="110" width="270" height="690" rx="14" fill="#EEF2FF" stroke="#A5B4FC" stroke-width="1.5"/>
+<text x="298" y="138" font-size="15" font-weight="700" fill="#3730A3" text-anchor="start">Spring Boot web layer</text>
+<text x="298" y="156" font-size="11.5" font-weight="400" fill="#3730A3" text-anchor="start">servlet filters → REST controllers</text>
+<rect x="296" y="168" width="238" height="62" rx="8" fill="#FFFFFF" stroke="#818CF8" stroke-width="1.4"/>
+<text x="308" y="187.5" font-size="13" font-weight="700" fill="#0F172A" text-anchor="start">SecurityHeadersFilter</text>
+<text x="308" y="203.5" font-size="11.5" font-weight="400" fill="#475569" text-anchor="start">CSP · nosniff · frame DENY ·</text>
+<text x="308" y="219.5" font-size="11.5" font-weight="400" fill="#475569" text-anchor="start">no-referrer</text>
+<rect x="296" y="252" width="238" height="106" rx="8" fill="#FFFFFF" stroke="#818CF8" stroke-width="1.4"/>
+<text x="308" y="277.5" font-size="13" font-weight="700" fill="#0F172A" text-anchor="start">AuthFilter + AuthService</text>
+<text x="308" y="293.5" font-size="11.5" font-weight="400" fill="#475569" text-anchor="start">HttpOnly · Secure · SameSite=Strict</text>
+<text x="308" y="309.5" font-size="11.5" font-weight="400" fill="#475569" text-anchor="start">cookie → account (BCrypt passwords,</text>
+<text x="308" y="325.5" font-size="11.5" font-weight="400" fill="#475569" text-anchor="start">SHA-256 session hashes in H2)</text>
+<text x="308" y="341.5" font-size="11.5" font-weight="400" fill="#475569" text-anchor="start">no session → 401 · cross-site write → 403</text>
+<rect x="296" y="380" width="238" height="112" rx="8" fill="#FFFFFF" stroke="#818CF8" stroke-width="1.4"/>
+<text x="308" y="408.5" font-size="13" font-weight="700" fill="#0F172A" text-anchor="start">RateLimitFilter  (Bucket4j)</text>
+<text x="308" y="424.5" font-size="11.5" font-weight="400" fill="#475569" text-anchor="start">POST /api/chat, three layers:</text>
+<text x="308" y="440.5" font-size="11.5" font-weight="400" fill="#475569" text-anchor="start">per IP 20/min (X-Real-IP at Railway)</text>
+<text x="308" y="456.5" font-size="11.5" font-weight="400" fill="#475569" text-anchor="start">per user 10/min · global 30/min</text>
+<text x="308" y="472.5" font-size="11.5" font-weight="400" fill="#475569" text-anchor="start">exceeded → HTTP 429 + Retry-After</text>
+<rect x="296" y="514" width="238" height="250" rx="8" fill="#FFFFFF" stroke="#818CF8" stroke-width="1.4"/>
+<text x="308" y="581.5" font-size="13" font-weight="700" fill="#0F172A" text-anchor="start">REST controllers</text>
+<text x="308" y="597.0" font-size="11" font-weight="400" fill="#475569" text-anchor="start">AuthController  /api/auth/*</text>
+<text x="308" y="612.5" font-size="11" font-weight="400" fill="#475569" text-anchor="start">ChatController  POST /api/chat</text>
+<text x="308" y="628.0" font-size="11" font-weight="400" fill="#475569" text-anchor="start">ConversationController</text>
+<text x="308" y="643.5" font-size="11" font-weight="400" fill="#475569" text-anchor="start">   /api/conversations (new · list ·</text>
+<text x="308" y="659.0" font-size="11" font-weight="400" fill="#475569" text-anchor="start">   get · clear · delete)</text>
+<text x="308" y="674.5" font-size="11" font-weight="400" fill="#475569" text-anchor="start">UsageController  /api/usage</text>
+<text x="308" y="690.0" font-size="11" font-weight="400" fill="#475569" text-anchor="start">KnowledgeBase · Experiment ·</text>
+<text x="308" y="705.5" font-size="11" font-weight="400" fill="#475569" text-anchor="start">Evaluation · Config controllers</text>
+<path d="M 415 230 L 415 250" fill="none" stroke="#1E3A8A" stroke-width="2.0" marker-end="url(#ms)"/>
+<path d="M 415 358 L 415 378" fill="none" stroke="#1E3A8A" stroke-width="2.0" marker-end="url(#ms)"/>
+<path d="M 415 492 L 415 512" fill="none" stroke="#1E3A8A" stroke-width="2.0" marker-end="url(#ms)"/>
+<path d="M 230 200 L 294 200" fill="none" stroke="#1E3A8A" stroke-width="2.0" marker-end="url(#ms)"/>
+<text x="262" y="192" font-size="11" font-weight="600" fill="#1E3A8A" text-anchor="middle" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">HTTPS</text>
+<path d="M 296 740 L 232 740" fill="none" stroke="#1E3A8A" stroke-width="2.0" marker-end="url(#ms)"/>
+<text x="262" y="732" font-size="11" font-weight="600" fill="#1E3A8A" text-anchor="middle" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">JSON</text>
+<rect x="575" y="110" width="545" height="690" rx="14" fill="#F0F9FF" stroke="#7DD3FC" stroke-width="1.5"/>
+<text x="593" y="138" font-size="15" font-weight="700" fill="#075985" text-anchor="start">Chat orchestration — ChatService</text>
+<text x="593" y="156" font-size="11.5" font-weight="400" fill="#075985" text-anchor="start">one request: at most one LLM call</text>
+<rect x="605" y="160" width="350" height="425" rx="10" fill="#E0F2FE" fill-opacity="0.55" stroke="none"/>
+<rect x="605" y="580" width="350" height="194" rx="10" fill="#EDE9FE" fill-opacity="0.7" stroke="none"/>
+<rect x="615" y="170" width="330" height="48" rx="8" fill="#FFFFFF" stroke="#38BDF8" stroke-width="1.4"/>
+<text x="627" y="190.5" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">1  BudgetService.precheck</text>
+<text x="627" y="206.0" font-size="11" font-weight="400" fill="#475569" text-anchor="start">daily tokens 10,000 · cost 0.10 USD per user</text>
+<rect x="615" y="233" width="330" height="48" rx="8" fill="#FFFFFF" stroke="#38BDF8" stroke-width="1.4"/>
+<text x="627" y="253.5" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">2  QueryProcessor</text>
+<text x="627" y="269.0" font-size="11" font-weight="400" fill="#475569" text-anchor="start">clean-up · conversation context for follow-ups</text>
+<rect x="615" y="296" width="330" height="62" rx="8" fill="#FFFFFF" stroke="#38BDF8" stroke-width="1.4"/>
+<text x="627" y="315.75" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">3  RetrievalService</text>
+<text x="627" y="331.25" font-size="11" font-weight="400" fill="#475569" text-anchor="start">embed query (MiniLM) · cosine top-8 · threshold 0.40</text>
+<text x="627" y="346.75" font-size="11" font-weight="400" fill="#475569" text-anchor="start">relative cut-off · dedup · ≤ 5 chunks</text>
+<rect x="615" y="373" width="330" height="62" rx="8" fill="#FFFFFF" stroke="#38BDF8" stroke-width="1.4"/>
+<text x="627" y="392.75" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">4  ConversationMemoryService</text>
+<text x="627" y="408.25" font-size="11" font-weight="400" fill="#475569" text-anchor="start">5-exchange window + extractive summary</text>
+<text x="627" y="423.75" font-size="11" font-weight="400" fill="#475569" text-anchor="start">history ≤ 1,200 tokens (context first)</text>
+<rect x="615" y="450" width="330" height="62" rx="8" fill="#FFFFFF" stroke="#38BDF8" stroke-width="1.4"/>
+<text x="627" y="469.75" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">5  PromptBuilder</text>
+<text x="627" y="485.25" font-size="11" font-weight="400" fill="#475569" text-anchor="start">grounding rules + context + history + question</text>
+<text x="627" y="500.75" font-size="11" font-weight="400" fill="#475569" text-anchor="start">input ≤ 4,000 tokens</text>
+<rect x="615" y="527" width="330" height="48" rx="8" fill="#FFFFFF" stroke="#38BDF8" stroke-width="1.4"/>
+<text x="627" y="547.5" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">6  BudgetService.checkAndReserve</text>
+<text x="627" y="563.0" font-size="11" font-weight="400" fill="#475569" text-anchor="start">atomic per-user reservation · output ≤ 500</text>
+<rect x="615" y="590" width="330" height="48" rx="8" fill="#FFFFFF" stroke="#38BDF8" stroke-width="1.4"/>
+<text x="627" y="610.5" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">7  AnswerParser</text>
+<text x="627" y="626.0" font-size="11" font-weight="400" fill="#475569" text-anchor="start">answer + sources (only retrieved files)</text>
+<rect x="615" y="653" width="330" height="48" rx="8" fill="#FFFFFF" stroke="#38BDF8" stroke-width="1.4"/>
+<text x="627" y="673.5" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">8  ClaimVerifier + VerificationPolicy</text>
+<text x="627" y="689.0" font-size="11" font-weight="400" fill="#475569" text-anchor="start">claim-level evidence check (QUALIFY)</text>
+<rect x="615" y="716" width="330" height="48" rx="8" fill="#FFFFFF" stroke="#38BDF8" stroke-width="1.4"/>
+<text x="627" y="736.5" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">9  CostCalculator → UsageRecord</text>
+<text x="627" y="752.0" font-size="11" font-weight="400" fill="#475569" text-anchor="start">configured prices · save exchange · release</text>
+<path d="M 780.0 218 L 780.0 231" fill="none" stroke="#1E3A8A" stroke-width="2.0" marker-end="url(#ms)"/>
+<path d="M 780.0 281 L 780.0 294" fill="none" stroke="#1E3A8A" stroke-width="2.0" marker-end="url(#ms)"/>
+<path d="M 780.0 358 L 780.0 371" fill="none" stroke="#1E3A8A" stroke-width="2.0" marker-end="url(#ms)"/>
+<path d="M 780.0 435 L 780.0 448" fill="none" stroke="#1E3A8A" stroke-width="2.0" marker-end="url(#ms)"/>
+<path d="M 780.0 512 L 780.0 525" fill="none" stroke="#1E3A8A" stroke-width="2.0" marker-end="url(#ms)"/>
+<path d="M 780.0 638 L 780.0 651" fill="none" stroke="#7C3AED" stroke-width="2.0" stroke-dasharray="7 5" marker-end="url(#ma)"/>
+<path d="M 780.0 701 L 780.0 714" fill="none" stroke="#7C3AED" stroke-width="2.0" stroke-dasharray="7 5" marker-end="url(#ma)"/>
+<text x="965" y="186" font-size="11.5" font-weight="700" fill="#075985" text-anchor="start">Request thread</text>
+<text x="965" y="201" font-size="11" font-weight="400" fill="#075985" text-anchor="start">(synchronous)</text>
+<text x="965" y="710" font-size="11.5" font-weight="700" fill="#5B21B6" text-anchor="start">Completion pool</text>
+<text x="965" y="725" font-size="11" font-weight="400" fill="#5B21B6" text-anchor="start">(asynchronous,</text>
+<text x="965" y="739" font-size="11" font-weight="400" fill="#5B21B6" text-anchor="start">bounded)</text>
+<rect x="965" y="282" width="140" height="90" rx="8" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.4" stroke-dasharray="6 4"/>
+<text x="977" y="308.75" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">Abstention</text>
+<text x="977" y="323.75" font-size="10.5" font-weight="400" fill="#475569" text-anchor="start">no chunk passes the</text>
+<text x="977" y="338.75" font-size="10.5" font-weight="400" fill="#475569" text-anchor="start">threshold → “not found”</text>
+<text x="977" y="353.75" font-size="10.5" font-weight="400" fill="#475569" text-anchor="start">0 tokens · LLM skipped</text>
+<path d="M 945 327 L 963 327" fill="none" stroke="#DC2626" stroke-width="2.0" stroke-dasharray="5 4" marker-end="url(#mr)"/>
+<rect x="965" y="440" width="140" height="66" rx="8" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.4" stroke-dasharray="6 4"/>
+<text x="977" y="462.25" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">Budget exceeded</text>
+<text x="977" y="477.25" font-size="10.5" font-weight="400" fill="#475569" text-anchor="start">steps 1 and 6 →</text>
+<text x="977" y="492.25" font-size="10.5" font-weight="400" fill="#475569" text-anchor="start">message, LLM not called</text>
+<path d="M 945 539 L 1035 539 L 1035 508" fill="none" stroke="#DC2626" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#mr)"/>
+<path d="M 534 600 L 558 600 L 558 194 L 613 194" fill="none" stroke="#1E3A8A" stroke-width="2.0" marker-end="url(#ms)"/>
+<rect x="1160" y="110" width="510" height="300" rx="14" fill="#F5F3FF" stroke="#C4B5FD" stroke-width="1.5"/>
+<text x="1178" y="138" font-size="15" font-weight="700" fill="#5B21B6" text-anchor="start">LLM integration — asynchronous, bounded</text>
+<rect x="1178" y="160" width="250" height="76" rx="8" fill="#FFFFFF" stroke="#A78BFA" stroke-width="1.4"/>
+<text x="1190" y="186.5" font-size="13" font-weight="700" fill="#0F172A" text-anchor="start">LlmDispatcher</text>
+<text x="1190" y="202.5" font-size="11.5" font-weight="400" fill="#475569" text-anchor="start">≤ 8 in flight · ≤ 32 queued · 20 s</text>
+<text x="1190" y="218.5" font-size="11.5" font-weight="400" fill="#475569" text-anchor="start">full → HTTP 503 LLM_OVERLOADED</text>
+<rect x="1178" y="268" width="250" height="76" rx="8" fill="#FFFFFF" stroke="#A78BFA" stroke-width="1.4"/>
+<text x="1190" y="294.5" font-size="13" font-weight="700" fill="#0F172A" text-anchor="start">GroqChatClient</text>
+<text x="1190" y="310.5" font-size="11.5" font-weight="400" fill="#475569" text-anchor="start">Spring WebClient · JDK HttpClient</text>
+<text x="1190" y="326.5" font-size="11.5" font-weight="400" fill="#475569" text-anchor="start">max_completion_tokens · usage parsed</text>
+<rect x="1468" y="186" width="184" height="132" rx="8" fill="#FAF5FF" stroke="#A78BFA" stroke-width="1.4" stroke-dasharray="6 4"/>
+<text x="1560.0" y="224.5" font-size="13" font-weight="700" fill="#0F172A" text-anchor="middle">Groq Cloud API</text>
+<text x="1560.0" y="240.5" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle">openai/gpt-oss-120b</text>
+<text x="1560.0" y="256.5" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle">external service</text>
+<text x="1560.0" y="272.5" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle">(Bearer API key</text>
+<text x="1560.0" y="288.5" font-size="11.5" font-weight="400" fill="#475569" text-anchor="middle">from environment)</text>
+<path d="M 1303 236 L 1303 266" fill="none" stroke="#7C3AED" stroke-width="2.0" stroke-dasharray="7 5" marker-end="url(#ma)"/>
+<path d="M 1428 290 L 1466 290" fill="none" stroke="#7C3AED" stroke-width="2.0" stroke-dasharray="7 5" marker-end="url(#ma)"/>
+<path d="M 1466 322 L 1430 322" fill="none" stroke="#7C3AED" stroke-width="2.0" stroke-dasharray="7 5" marker-end="url(#ma)"/>
+<text x="1178" y="372" font-size="11" font-weight="400" fill="#5B21B6" text-anchor="start" font-style="italic">AI_PROVIDER=local: offline extractive provider</text>
+<text x="1178" y="387" font-size="11" font-weight="400" fill="#5B21B6" text-anchor="start" font-style="italic">for tests and keyless demos (never chosen automatically)</text>
+<path d="M 945 551 L 1136 551 L 1136 198 L 1176 198" fill="none" stroke="#7C3AED" stroke-width="2.0" stroke-dasharray="7 5" marker-end="url(#ma)"/>
+<text x="1136" y="140" font-size="11" font-weight="600" fill="#7C3AED" text-anchor="middle" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round"></text>
+<path d="M 1178 330 L 1148 330 L 1148 614 L 947 614" fill="none" stroke="#7C3AED" stroke-width="2.0" stroke-dasharray="7 5" marker-end="url(#ma)"/>
+<text x="1048" y="568" font-size="11" font-weight="600" fill="#7C3AED" text-anchor="middle" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">async LLM request</text>
+<text x="1048" y="607" font-size="11" font-weight="600" fill="#7C3AED" text-anchor="middle" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">LLM reply + usage</text>
+<rect x="1160" y="435" width="510" height="365" rx="14" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.5"/>
+<text x="1178" y="463" font-size="15" font-weight="700" fill="#92400E" text-anchor="start">Usage API &amp; token / cost tracking</text>
+<rect x="1178" y="480" width="474" height="62" rx="8" fill="#FFFFFF" stroke="#F59E0B" stroke-width="1.4"/>
+<text x="1190" y="507.5" font-size="13" font-weight="700" fill="#0F172A" text-anchor="start">GET /api/usage · GET /api/usage/records</text>
+<text x="1190" y="523.5" font-size="11.5" font-weight="400" fill="#475569" text-anchor="start">requests · input / output / total tokens · estimated cost</text>
+<rect x="1178" y="570" width="474" height="62" rx="8" fill="#FFFFFF" stroke="#F59E0B" stroke-width="1.4"/>
+<text x="1190" y="597.5" font-size="13" font-weight="700" fill="#0F172A" text-anchor="start">Where tokens go (per request and aggregated)</text>
+<text x="1190" y="613.5" font-size="11.5" font-weight="400" fill="#475569" text-anchor="start">system · question · history · context · output · by mode, model, day</text>
+<rect x="1178" y="660" width="228" height="62" rx="8" fill="#FFFFFF" stroke="#F59E0B" stroke-width="1.4"/>
+<text x="1190" y="687.5" font-size="13" font-weight="700" fill="#0F172A" text-anchor="start">scope=me (default)</text>
+<text x="1190" y="703.5" font-size="11.5" font-weight="400" fill="#475569" text-anchor="start">signed-in user's own data</text>
+<rect x="1424" y="660" width="228" height="62" rx="8" fill="#FFFFFF" stroke="#F59E0B" stroke-width="1.4"/>
+<text x="1436" y="687.5" font-size="13" font-weight="700" fill="#0F172A" text-anchor="start">scope=all (admin)</text>
+<text x="1436" y="703.5" font-size="11.5" font-weight="400" fill="#475569" text-anchor="start">requires X-Admin-Token</text>
+<text x="1178" y="770" font-size="11" font-weight="400" fill="#92400E" text-anchor="start" font-style="italic">Prices and budgets come from application.yml / environment variables (not code).</text>
+<rect x="30" y="835" width="520" height="285" rx="14" fill="#F0FDF4" stroke="#86EFAC" stroke-width="1.5"/>
+<text x="48" y="863" font-size="15" font-weight="700" fill="#166534" text-anchor="start">Knowledge-base ingestion — application start-up</text>
+<text x="48" y="881" font-size="11.5" font-weight="400" fill="#166534" text-anchor="start">runs once before the server accepts requests</text>
+<rect x="45" y="905" width="112" height="86" rx="8" fill="#FFFFFF" stroke="#4ADE80" stroke-width="1.4"/>
+<text x="101.0" y="937.0" font-size="12" font-weight="700" fill="#0F172A" text-anchor="middle">Knowledge base</text>
+<text x="101.0" y="952.0" font-size="10.5" font-weight="400" fill="#475569" text-anchor="middle">7 policy .txt</text>
+<text x="101.0" y="967.0" font-size="10.5" font-weight="400" fill="#475569" text-anchor="middle">(supplied files)</text>
+<rect x="170" y="905" width="112" height="86" rx="8" fill="#FFFFFF" stroke="#4ADE80" stroke-width="1.4"/>
+<text x="226.0" y="937.0" font-size="12" font-weight="700" fill="#0F172A" text-anchor="middle">DocumentLoader</text>
+<text x="226.0" y="952.0" font-size="10.5" font-weight="400" fill="#475569" text-anchor="middle">+ TextCleaner</text>
+<text x="226.0" y="967.0" font-size="10.5" font-weight="400" fill="#475569" text-anchor="middle">load · normalise</text>
+<rect x="295" y="905" width="112" height="86" rx="8" fill="#FFFFFF" stroke="#4ADE80" stroke-width="1.4"/>
+<text x="351.0" y="937.0" font-size="12" font-weight="700" fill="#0F172A" text-anchor="middle">DocumentChunker</text>
+<text x="351.0" y="952.0" font-size="10.5" font-weight="400" fill="#475569" text-anchor="middle">“Heading: clause”</text>
+<text x="351.0" y="967.0" font-size="10.5" font-weight="400" fill="#475569" text-anchor="middle">≤ 120 tokens</text>
+<rect x="420" y="905" width="112" height="86" rx="8" fill="#FFFFFF" stroke="#4ADE80" stroke-width="1.4"/>
+<text x="476.0" y="937.0" font-size="12" font-weight="700" fill="#0F172A" text-anchor="middle">MiniLM-L6-v2</text>
+<text x="476.0" y="952.0" font-size="10.5" font-weight="400" fill="#475569" text-anchor="middle">ONNX, in process</text>
+<text x="476.0" y="967.0" font-size="10.5" font-weight="400" fill="#475569" text-anchor="middle">384-d vectors</text>
+<path d="M 157 948 L 168 948" fill="none" stroke="#15803D" stroke-width="2.4" stroke-dasharray="2 5" stroke-linecap="round" marker-end="url(#mi)"/>
+<path d="M 282 948 L 293 948" fill="none" stroke="#15803D" stroke-width="2.4" stroke-dasharray="2 5" stroke-linecap="round" marker-end="url(#mi)"/>
+<path d="M 407 948 L 418 948" fill="none" stroke="#15803D" stroke-width="2.4" stroke-dasharray="2 5" stroke-linecap="round" marker-end="url(#mi)"/>
+<text x="45" y="1020" font-size="11" font-weight="400" fill="#166534" text-anchor="start">33 chunks. Unchanged documents (same content hash and</text>
+<text x="45" y="1035" font-size="11" font-weight="400" fill="#166534" text-anchor="start">model) reuse their stored embeddings; changed ones are</text>
+<text x="45" y="1050" font-size="11" font-weight="400" fill="#166534" text-anchor="start">re-embedded.</text>
+<rect x="575" y="835" width="1095" height="285" rx="14" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.5"/>
+<text x="615" y="863" font-size="15" font-weight="700" fill="#115E59" text-anchor="start">Storage</text>
+<text x="615" y="881" font-size="11.5" font-weight="400" fill="#115E59" text-anchor="start">single H2 file database (Flyway migrations V1–V4)</text>
+<rect x="580" y="910" width="265" height="100" rx="8" fill="#FFFFFF" stroke="#2DD4BF" stroke-width="1.4"/>
+<text x="592" y="941.25" font-size="13" font-weight="700" fill="#0F172A" text-anchor="start">VectorStore</text>
+<text x="592" y="956.75" font-size="11" font-weight="400" fill="#475569" text-anchor="start">in-memory index of all chunk vectors</text>
+<text x="592" y="972.25" font-size="11" font-weight="400" fill="#475569" text-anchor="start">exact cosine similarity in Java</text>
+<text x="592" y="987.75" font-size="11" font-weight="400" fill="#475569" text-anchor="start">(no external vector database)</text>
+<rect x="900" y="895" width="755" height="210" rx="10" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.2"/>
+<text x="914" y="917" font-size="12.5" font-weight="700" fill="#115E59" text-anchor="start">H2 tables</text>
+<rect x="914" y="930" width="228" height="62" rx="8" fill="#F0FDFA" stroke="#2DD4BF" stroke-width="1.4"/>
+<text x="926" y="957.5" font-size="12" font-weight="700" fill="#0F172A" text-anchor="start">knowledge_chunk</text>
+<text x="926" y="972.5" font-size="10.5" font-weight="400" fill="#475569" text-anchor="start">text · section · 384-d embedding</text>
+<rect x="1154" y="930" width="228" height="62" rx="8" fill="#F0FDFA" stroke="#2DD4BF" stroke-width="1.4"/>
+<text x="1166" y="957.5" font-size="12" font-weight="700" fill="#0F172A" text-anchor="start">conversation · chat_message</text>
+<text x="1166" y="972.5" font-size="10.5" font-weight="400" fill="#475569" text-anchor="start">history per account</text>
+<rect x="1394" y="930" width="228" height="62" rx="8" fill="#F0FDFA" stroke="#2DD4BF" stroke-width="1.4"/>
+<text x="1406" y="957.5" font-size="12" font-weight="700" fill="#0F172A" text-anchor="start">usage_record</text>
+<text x="1406" y="972.5" font-size="10.5" font-weight="400" fill="#475569" text-anchor="start">tokens · cost · status per request</text>
+<rect x="914" y="1015" width="228" height="62" rx="8" fill="#F0FDFA" stroke="#2DD4BF" stroke-width="1.4"/>
+<text x="926" y="1042.5" font-size="12" font-weight="700" fill="#0F172A" text-anchor="start">app_user · user_session</text>
+<text x="926" y="1057.5" font-size="10.5" font-weight="400" fill="#475569" text-anchor="start">accounts · hashed sessions</text>
+<rect x="1154" y="1015" width="228" height="62" rx="8" fill="#F0FDFA" stroke="#2DD4BF" stroke-width="1.4"/>
+<text x="1166" y="1042.5" font-size="12" font-weight="700" fill="#0F172A" text-anchor="start">eval_run · eval_result</text>
+<text x="1166" y="1057.5" font-size="10.5" font-weight="400" fill="#475569" text-anchor="start">RAG evaluation runs</text>
+<path d="M 476 991 L 476 1097 L 872 1097 L 872 975 L 912 975" fill="none" stroke="#15803D" stroke-width="2.4" stroke-dasharray="2 5" stroke-linecap="round" marker-end="url(#mi)"/>
+<text x="680" y="1091" font-size="11" font-weight="600" fill="#15803D" text-anchor="middle" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">persist chunks + embeddings</text>
+<path d="M 914 947 L 847 947" fill="none" stroke="#64748B" stroke-width="1.8" marker-end="url(#md)"/>
+<text x="873" y="939" font-size="10.5" font-weight="600" fill="#64748B" text-anchor="middle" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">load</text>
+<path d="M 613 327 L 595 327 L 595 908" fill="none" stroke="#64748B" stroke-width="1.8" marker-end="url(#md)"/>
+<text x="603" y="823" font-size="10.5" font-weight="600" fill="#64748B" text-anchor="start" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">cosine search</text>
+<path d="M 780.0 764 L 780.0 817 L 1268 817 L 1268 928" fill="none" stroke="#64748B" stroke-width="1.8" marker-end="url(#md)"/>
+<text x="1030" y="811" font-size="10.5" font-weight="600" fill="#64748B" text-anchor="middle" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">save exchange + usage record</text>
+<path d="M 1508 928 L 1508 802" fill="none" stroke="#64748B" stroke-width="1.8" marker-end="url(#md)"/>
+<text x="1508" y="823" font-size="10.5" font-weight="600" fill="#64748B" text-anchor="middle" stroke="#FFFFFF" stroke-width="4" paint-order="stroke" stroke-linejoin="round">aggregate</text>
+<rect x="30" y="1150" width="1640" height="80" rx="10" fill="#F8FAFC" stroke="#E2E8F0"/>
+<text x="48" y="1176" font-size="13" font-weight="700" fill="#0F172A" text-anchor="start">Legend</text>
+<path d="M 130 1172 L 176 1172" fill="none" stroke="#1E3A8A" stroke-width="2.0" marker-end="url(#ms)"/>
+<text x="186" y="1176" font-size="12" font-weight="400" fill="#334155" text-anchor="start">Synchronous request flow</text>
+<path d="M 376.4 1172 L 422.4 1172" fill="none" stroke="#7C3AED" stroke-width="2.0" stroke-dasharray="7 5" marker-end="url(#ma)"/>
+<text x="432.4" y="1176" font-size="12" font-weight="400" fill="#334155" text-anchor="start">Asynchronous LLM execution</text>
+<path d="M 636.0 1172 L 682.0 1172" fill="none" stroke="#15803D" stroke-width="2.4" stroke-dasharray="2 5" stroke-linecap="round" marker-end="url(#mi)"/>
+<text x="692.0" y="1176" font-size="12" font-weight="400" fill="#334155" text-anchor="start">Start-up knowledge-base ingestion</text>
+<path d="M 941.8 1172 L 987.8 1172" fill="none" stroke="#64748B" stroke-width="1.8" marker-end="url(#md)"/>
+<text x="997.8" y="1176" font-size="12" font-weight="400" fill="#334155" text-anchor="start">Data read / write</text>
+<path d="M 1142.0 1172 L 1188.0 1172" fill="none" stroke="#DC2626" stroke-width="2.0" stroke-dasharray="5 4" marker-end="url(#mr)"/>
+<text x="1198.0" y="1176" font-size="12" font-weight="400" fill="#334155" text-anchor="start">Rejection or abstention (no LLM call)</text>
+<text x="48" y="1206" font-size="11.5" font-weight="400" fill="#475569" text-anchor="start">Numbers are the shipped defaults (application.yml). Unsupported questions stop at step 3 and budget rejections at steps 1 and 6, before any LLM call. Rate-limit (429) and overload (503) rejections happen before the ChatService work they protect.</text>
+</svg>

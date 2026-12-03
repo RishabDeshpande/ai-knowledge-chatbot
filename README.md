@@ -101,49 +101,22 @@ java -jar target/knowledge-chatbot-1.0.0.jar
 
 ## Architecture
 
-```
-                         ┌────────────────────────── Spring Boot (port 8080) ───────────────────────────┐
- Browser UI  ──HTTP──►   │ SecurityHeadersFilter ─► AuthFilter (session cookie ► account; cross-site     │
- (frontend/,             │   POST/DELETE ► 403) ─► RateLimitFilter (Bucket4j: per IP ► per account ►     │
-  sign-in screen)        │   global; login/sign-up per IP) ──► 429 + Retry-After                         │
-                         │                                   │                                           │
-                         │  AuthController: /api/auth/signup · login · logout · me (BCrypt, H2 sessions) │
-                         │                                   ▼                                           │
-                         │  ChatController ─► ChatService.chatAsync   (request thread, then released)    │
-                         │                    1. BudgetService.precheck  (daily tokens / cost per user)  │
-                         │                    2. QueryProcessor          (cleanup + conversation context)│
-                         │                    3. RetrievalService ──► VectorStore (cosine, in-memory)    │
-                         │                         │  top-K ► similarity threshold ► relative cut-off    │
-                         │                         │  ► dedup (text, Jaccard, embedding) ► chunk cap     │
-                         │                         └─ nothing relevant ► "not found" (LLM skipped)       │
-                         │                    4. Token budgets: context first, then history               │
-                         │                       ConversationMemoryService (window + summary)            │
-                         │                    5. PromptBuilder (system rules | <context> | question)     │
-                         │                    6. BudgetService.checkAndReserve (caps max output; atomic) │
-                         │                    7. LlmDispatcher (≤ 8 in flight, ≤ 32 queued, else 503)     │
-                         │                       ► LlmClient ──► Groq (WebClient, non-blocking) / local   │
-                         │                    ── on the bounded completion pool: ──                      │
-                         │                    8. AnswerParser (answer + verified sources)                 │
-                         │                    9. ClaimVerifier: each statement vs the prompt chunks       │
-                         │                       ► VerificationPolicy (QUALIFY: note or withhold)         │
-                         │                   10. CostCalculator (configured prices) ► UsageRecord         │
-                         │                       ► release the budget reservation ► HTTP response        │
-                         │                                                                                │
-                         │  KnowledgeBaseService (start-up): load ► clean ► chunk ► embed (MiniLM ONNX)  │
-                         │                                   ► persist ► index                            │
-                         │  UsageService / UsageController ─► GET /api/usage (own data; all = admin)      │
-                         │  EvaluationService (admin-started) ─► ChatService.retrieve / chat per case     │
-                         │                                   ► scoring ► eval_run / eval_result           │
-                         └──────────────────────────────┬─────────────────────────────────────────────────┘
-                                                        ▼
-                     H2 (file, Flyway): conversation, chat_message, usage_record, knowledge_chunk,
-                                        eval_run, eval_result, app_user, user_session
-```
-(Step 3 retrieves each part of a compound question separately and merges the results under the same chunk cap;
-follow-ups are retrieved with the conversation's context, see [Multi-turn retrieval](#multi-turn-retrieval).
-Step 9 and the evaluation were added in Phases 2 and 1; see [RAG evaluation](#rag-evaluation-continuous) and
-[Claim-level evidence verification](#claim-level-evidence-verification). Accounts, the three rate-limit layers and
-the asynchronous dispatcher were added in the pre-release stage.)
+The system architecture diagram is in [`ARCHITECTURE.svg`](ARCHITECTURE.svg):
+
+[![System architecture](ARCHITECTURE.svg)](ARCHITECTURE.svg)
+
+It shows three flows:
+
+* **Synchronous request flow:** browser → security headers → session authentication → three-layer rate limiting
+  (per IP, per user, global) → REST controllers → `ChatService` steps 1–6 (budget pre-check, query processing,
+  retrieval, memory, prompt, budget reservation).
+* **Asynchronous LLM execution:** the bounded `LlmDispatcher` calls Groq; parsing, claim verification and
+  cost/usage recording run on a bounded completion pool.
+* **Start-up knowledge-base ingestion:** load → clean → chunk → MiniLM-L6-v2 ONNX embeddings → H2
+  `knowledge_chunk` → in-memory `VectorStore` (exact cosine similarity in Java).
+
+Unsupported questions stop at retrieval (no chunk passes the threshold) and are answered "not found" without an
+LLM call. Budget rejections stop before the call too.
 
 This follows the supplied `ARCHITECTURE.txt` in order: rate-limit check → daily token/cost budget check →
 query processing → vector search → context dedup + token budget → conversation memory → prompt builder → LLM →
@@ -173,6 +146,7 @@ token usage + cost calculator → answer + sources → usage metrics.
 ```
 ai-chatbot/
 ├── Intern_Chatbot_RAG_Token_Cost_Project/   # original assignment material (local only, git-ignored)
+├── ARCHITECTURE.svg                         # system architecture diagram
 ├── knowledge-base/                          # copy of all supplied knowledge-base files (deliverable)
 ├── backend/                                 # Spring Boot application
 │   ├── pom.xml, mvnw, mvnw.cmd, .mvn/
